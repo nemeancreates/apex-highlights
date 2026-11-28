@@ -12,6 +12,7 @@ const { socketAuth, getEffectiveTier } = require('../auth');
 const { registerHighlightHandlers } = require('./highlights');
 const { registerAutoCaptureHandlers } = require('./autocapture');
 const { registerStarHandlers } = require('./stars');
+const eventLobby = require('./event-lobby');
 const { createSessionForUser } = require('../routes/sessions');
 
 // Statuses a client may report over 'upload-status' (see the relay below).
@@ -57,6 +58,11 @@ function removeMemberFromSession(io, session, sessionCode, targetUsername, mode,
     targetSocket.username = null;
   }
 
+  // Event sessions: kick and ban take the player out of their squad (a plain
+  // disconnect keeps it). Saved below for bans, here for kicks.
+  const leftSquad = eventLobby.removeFromSquads(session, targetUsername);
+  if (leftSquad && mode !== 'ban') saveSessionsToDisk();
+
   if (mode === 'ban') {
     session.bannedUsernames = session.bannedUsernames || [];
     if (!session.bannedUsernames.includes(targetUsername)) {
@@ -70,6 +76,7 @@ function removeMemberFromSession(io, session, sessionCode, targetUsername, mode,
   });
 
   io.to(sessionCode).emit(mode === 'ban' ? 'member-banned' : 'member-kicked', { username: targetUsername });
+  eventLobby.broadcastLobby(io, sessionCode, session);
   return { ok: true };
 }
 
@@ -96,6 +103,10 @@ function startHostInactivityWatchdog(io) {
     const now = Date.now();
     for (const [code, session] of sessions) {
       if (session.closed) continue;
+      // Event sessions hold everyone in them: the host may be organizing,
+      // spectating or away, so host inactivity never closes one. They end
+      // when the session expires or the host ends it.
+      if (eventLobby.isEvent(session)) continue;
       const host = session.members.find(m => m.username === session.createdBy);
       if (!host) continue; // host's socket isn't connected right now — skip
 
@@ -227,6 +238,9 @@ function initSockets(io) {
         maxClips: session.maxClips || null,
         clipsUsed: weightedClipsUsed,
         commentSettings: session.commentSettings ? JSON.parse(session.commentSettings) : { filterMode: 'all', topN: 0 },
+        // Event sessions: the client opens the sorting lobby with this.
+        mode: session.mode || null,
+        event: eventLobby.isEvent(session) ? eventLobby.lobbyPayload(session) : null,
         members: session.members.map(m => ({
           username: m.username,
           isRecording: m.isRecording
@@ -234,6 +248,7 @@ function initSockets(io) {
       });
 
       socket.to(sessionCode).emit('member-joined', { username: cleanUsername });
+      eventLobby.broadcastLobby(io, sessionCode, session);   // online list changed
     });
 
     // ================================
@@ -551,6 +566,9 @@ function initSockets(io) {
     // Star key: attaches a star to a highlight, or captures one (v0.1.87)
     registerStarHandlers(io, socket);
 
+    // Event mode: squads and the sorting lobby (event sessions only)
+    eventLobby.registerEventLobbyHandlers(io, socket);
+
     socket.on('disconnect', () => {
       removeSocketRate(socket.id);
       const sessionCode = socket.sessionCode;
@@ -565,12 +583,18 @@ function initSockets(io) {
       log('info', 'member_left', { session: sessionCode, username: socket.username, remaining: session.members.length });
 
       socket.to(sessionCode).emit('member-left', { username: socket.username });
+      eventLobby.broadcastLobby(io, sessionCode, session);   // online list changed; squads kept
 
       // Host leaving ends the session for everyone still connected, and
       // blocks new joins (see join-session) until the host reconnects with
       // the same username. Web player is unaffected — it reads via HTTP,
       // not this socket path.
-      if (wasHost) {
+      // Event sessions hold everyone in them: the host dropping (crash,
+      // restart, closing the window) leaves the lobby and squads as they
+      // are, and the host rejoins with the same code.
+      if (wasHost && eventLobby.isEvent(session)) {
+        log('info', 'event_host_away', { session: sessionCode, host: socket.username, remaining: session.members.length });
+      } else if (wasHost) {
         session.closed = true;
         // Persist immediately — a restart between here and the delayed
         // archive below would otherwise reopen the session to anyone

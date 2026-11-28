@@ -228,6 +228,9 @@ addColumnIfMissing('sessions', 'deletedClips', 'TEXT');
 // mode — 'event' for event-mode sessions (big community lobbies, Pro and
 // up). NULL = a normal session.
 addColumnIfMissing('sessions', 'mode', 'TEXT');
+// eventState — event sessions only: squads, squad size, lobby lock (JSON).
+// See sockets/event-lobby.js.
+addColumnIfMissing('sessions', 'eventState', 'TEXT');
 // bannedUsernames — host-managed per-session ban list (JSON array of
 // exact-case usernames). Banned members are blocked from rejoining via
 // join-session; kicked (not banned) members can still rejoin. See

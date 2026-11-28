@@ -123,12 +123,12 @@ const stmt = {
     INSERT INTO sessions (
       code, id, createdBy, createdAt, clipDuration, highlightCount,
       hostTier, expiresAt, maxMembers, maxClips, title, detectedGame, closed, bannedUsernames, commentSettings,
-      visibility, watchKey, participants, deletedClips, mode
+      visibility, watchKey, participants, deletedClips, mode, eventState
     )
     VALUES (
       @code, @id, @createdBy, @createdAt, @clipDuration, @highlightCount,
       @hostTier, @expiresAt, @maxMembers, @maxClips, @title, @detectedGame, @closed, @bannedUsernames, @commentSettings,
-      @visibility, @watchKey, @participants, @deletedClips, @mode
+      @visibility, @watchKey, @participants, @deletedClips, @mode, @eventState
     )
     ON CONFLICT(code) DO UPDATE SET
       clipDuration = excluded.clipDuration,
@@ -146,7 +146,8 @@ const stmt = {
       watchKey = excluded.watchKey,
       participants = excluded.participants,
       deletedClips = excluded.deletedClips,
-      mode = excluded.mode
+      mode = excluded.mode,
+      eventState = excluded.eventState
   `),
   deleteSession: db.prepare(`DELETE FROM sessions WHERE code = ?`),
   deleteUpload: db.prepare(`DELETE FROM uploads WHERE id = ?`),
@@ -286,6 +287,7 @@ function loadSessionsFromDisk() {
       participants: row.participants ? JSON.parse(row.participants) : [],
       deletedClips: row.deletedClips ? JSON.parse(row.deletedClips) : [],
       mode: row.mode ?? null,
+      eventState: row.eventState ? JSON.parse(row.eventState) : null,
       uploads
     };
     if (migrateLegacyCaps(migratedSession)) migratedCount++;
@@ -324,7 +326,8 @@ function saveSessionsToDisk() {
         watchKey: s.watchKey ?? null,
         participants: JSON.stringify(s.participants || []),
         deletedClips: JSON.stringify(s.deletedClips || []),
-        mode: s.mode ?? null
+        mode: s.mode ?? null,
+        eventState: s.eventState ? JSON.stringify(s.eventState) : null
       });
       for (const u of s.uploads) {
         stmt.upsertUpload.run({
