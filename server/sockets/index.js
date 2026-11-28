@@ -479,7 +479,8 @@ function initSockets(io) {
         return;
       }
 
-      const result = createSessionForUser(socket.username, { visibility: session.visibility });
+      // An event session's "new session" stays an event session.
+      const result = createSessionForUser(socket.username, { visibility: session.visibility, mode: session.mode });
       if (result.error) {
         socket.emit('error-message', { message: result.error });
         return;

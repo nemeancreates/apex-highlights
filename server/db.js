@@ -225,6 +225,9 @@ addColumnIfMissing('sessions', 'participants', 'TEXT');
 // metadataFile, coordinatedTimestamp, deletedAt }), so the owner's desktop
 // Sync stops offering the local copy for re-upload (v1.0.0).
 addColumnIfMissing('sessions', 'deletedClips', 'TEXT');
+// mode — 'event' for event-mode sessions (big community lobbies, Pro and
+// up). NULL = a normal session.
+addColumnIfMissing('sessions', 'mode', 'TEXT');
 // bannedUsernames — host-managed per-session ban list (JSON array of
 // exact-case usernames). Banned members are blocked from rejoining via
 // join-session; kicked (not banned) members can still rejoin. See

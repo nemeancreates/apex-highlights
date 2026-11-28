@@ -123,12 +123,12 @@ const stmt = {
     INSERT INTO sessions (
       code, id, createdBy, createdAt, clipDuration, highlightCount,
       hostTier, expiresAt, maxMembers, maxClips, title, detectedGame, closed, bannedUsernames, commentSettings,
-      visibility, watchKey, participants, deletedClips
+      visibility, watchKey, participants, deletedClips, mode
     )
     VALUES (
       @code, @id, @createdBy, @createdAt, @clipDuration, @highlightCount,
       @hostTier, @expiresAt, @maxMembers, @maxClips, @title, @detectedGame, @closed, @bannedUsernames, @commentSettings,
-      @visibility, @watchKey, @participants, @deletedClips
+      @visibility, @watchKey, @participants, @deletedClips, @mode
     )
     ON CONFLICT(code) DO UPDATE SET
       clipDuration = excluded.clipDuration,
@@ -145,7 +145,8 @@ const stmt = {
       visibility = excluded.visibility,
       watchKey = excluded.watchKey,
       participants = excluded.participants,
-      deletedClips = excluded.deletedClips
+      deletedClips = excluded.deletedClips,
+      mode = excluded.mode
   `),
   deleteSession: db.prepare(`DELETE FROM sessions WHERE code = ?`),
   deleteUpload: db.prepare(`DELETE FROM uploads WHERE id = ?`),
@@ -284,6 +285,7 @@ function loadSessionsFromDisk() {
       watchKey: row.watchKey ?? null,
       participants: row.participants ? JSON.parse(row.participants) : [],
       deletedClips: row.deletedClips ? JSON.parse(row.deletedClips) : [],
+      mode: row.mode ?? null,
       uploads
     };
     if (migrateLegacyCaps(migratedSession)) migratedCount++;
@@ -321,7 +323,8 @@ function saveSessionsToDisk() {
         visibility: s.visibility ?? null,
         watchKey: s.watchKey ?? null,
         participants: JSON.stringify(s.participants || []),
-        deletedClips: JSON.stringify(s.deletedClips || [])
+        deletedClips: JSON.stringify(s.deletedClips || []),
+        mode: s.mode ?? null
       });
       for (const u of s.uploads) {
         stmt.upsertUpload.run({

@@ -41,6 +41,13 @@ function createSessionForUser(rawUsername, opts) {
     return { error: `${tierConfig.label} can't host sessions — upgrade to Creator, Squad, or Pro.`, status: 403 };
   }
 
+  // Event mode (big community lobbies) is Pro and up. Checked here, on the
+  // server, from the host's tier flags — never from anything the client says.
+  const isEvent = !!(opts && opts.mode === 'event');
+  if (isEvent && !tierConfig.hasEventMode) {
+    return { error: 'Event mode needs a Pro or Founder plan.', status: 403 };
+  }
+
   const monthKey = getMonthKey();
   if (user.sessionsMonthKey !== monthKey) {
     user.sessionsMonthKey = monthKey;
@@ -69,8 +76,9 @@ function createSessionForUser(rawUsername, opts) {
     hostTier: tier,
     createdAt: new Date().toISOString(),
     expiresAt: now + tierConfig.retentionDays * 24 * 60 * 60 * 1000,
-    maxMembers: tierConfig.memberCap,
+    maxMembers: isEvent ? tierConfig.eventMemberCap : tierConfig.memberCap,
     maxClips: tierConfig.clipCap,
+    mode: isEvent ? 'event' : null,
     clipDuration: 30000,
     commentSettings: JSON.stringify({ filterMode: 'all', topN: 0 }),
     highlightLockedUntil: 0,
@@ -104,7 +112,8 @@ function initSessionRoutes(app) {
     // Client 0.1.97+ asks for a members-only session; older clients send
     // nothing and keep the old open-with-the-code behaviour.
     const visibility = req.body && req.body.visibility === 'members' ? 'members' : null;
-    const result = createSessionForUser(req.user.username, { visibility });
+    const mode = req.body && req.body.mode === 'event' ? 'event' : null;
+    const result = createSessionForUser(req.user.username, { visibility, mode });
     if (result.error) return safeError(res, result.status, result.error);
     const s = result.session;
     res.status(201).json({
@@ -112,7 +121,8 @@ function initSessionRoutes(app) {
       sessionId: s.id,
       maxMembers: s.maxMembers,
       maxClips: s.maxClips,
-      expiresAt: s.expiresAt
+      expiresAt: s.expiresAt,
+      mode: s.mode || null
     });
   });
 
@@ -149,6 +159,7 @@ function initSessionRoutes(app) {
         maxMembers: session.maxMembers || MAX_MEMBERS_PER_SESSION,
         members: session.members.map(m => ({ username: m.username, isRecording: m.isRecording, joinedAt: m.joinedAt })),
         visibility: 'members',
+        mode: session.mode || null,
         restricted: true,
         message: access.MEMBERS_ONLY_MSG
       });
@@ -158,6 +169,7 @@ function initSessionRoutes(app) {
     res.json({
       code: session.code,
       visibility: access.isMembersOnly(session) ? 'members' : 'everyone',
+      mode: session.mode || null,
       ...(host ? { watchUrl: access.watchUrlFor(session) } : {}),
       createdBy: session.createdBy,
       createdAt: session.createdAt,
