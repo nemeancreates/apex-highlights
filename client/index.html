@@ -902,7 +902,7 @@
             </div>
             <div style="margin-bottom:16px;">
               <label>Your account</label>
-              <a href="#" onclick="shell.openExternal('https://peakabu.app/delete-account'); return false;" style="font-size:12px;color:#7a9686;">Delete my account</a>
+              <a href="#" onclick="shell.openExternal(PEAKABU_SERVER + '/delete-account'); return false;" style="font-size:12px;color:#7a9686;">Delete my account</a>
               <p style="font-size:11px;color:#3a5244;margin:4px 0 0;">Opens peakabu.app, where you can delete your account. You have 7 days to change your mind.</p>
             </div>
             <hr style="border:1px solid #1e3527;margin:16px 0;">
@@ -1644,6 +1644,13 @@
       // through the main process (see 'clipboard-write' in main.js).
       const clipboard = { writeText: function (t) { return ipcRenderer.invoke('clipboard-write', String(t)); } };
       const io = require('socket.io-client');
+      // Which server this copy talks to: https://peakabu.app, or staging in
+      // test builds (see server-config.js). Website links (terms, privacy)
+      // stay on peakabu.app; anything account- or session-related uses this.
+      const PEAKABU_SERVER = (function () {
+        try { return require('./server-config').SERVER; }
+        catch (e) { return ipcRenderer.sendSync('server-config').SERVER; }
+      })();
 
       window.openKickstarter = function() {
         shell.openExternal('https://www.kickstarter.com/projects/nemeancreates/peak-abu-multi-pov-highlight-capture-tool?ref=ds77gp&token=718f494a');
@@ -1651,7 +1658,7 @@
 
       window.openForgotPassword = function(e) {
         if (e) e.preventDefault();
-        shell.openExternal('https://peakabu.app/forgot-password.html');
+        shell.openExternal(PEAKABU_SERVER + '/forgot-password.html');
       };
 
       // State
@@ -2609,7 +2616,7 @@
       // A late joiner (or a reconnect) has missed the live events — seed from
       // the session's uploads: a record with no videoFile is still pending.
       window.seedSquadPending = function(code) {
-        fetch('https://peakabu.app/sessions/' + encodeURIComponent(code) + '/uploads', { headers: window.authToken ? { 'Authorization': 'Bearer ' + window.authToken } : {} })
+        fetch(PEAKABU_SERVER + '/sessions/' + encodeURIComponent(code) + '/uploads', { headers: window.authToken ? { 'Authorization': 'Bearer ' + window.authToken } : {} })
           .then(function(r) { return r.ok ? r.json() : null; })
           .then(function(d) {
             if (!d || !Array.isArray(d.uploads) || window.currentSessionCode !== code) return;
@@ -2746,7 +2753,7 @@
         } catch (e) {}
         try {
           if (window.authToken) {
-            var res = await fetch('https://peakabu.app/sessions/mine', {
+            var res = await fetch(PEAKABU_SERVER + '/sessions/mine', {
               headers: { 'Authorization': 'Bearer ' + window.authToken }
             });
             if (res.ok) {
@@ -4911,7 +4918,7 @@
         if (window.recordingConsentSeen) return;
         window.recordingConsentSeen = true;
         try {
-          await fetch('https://peakabu.app/auth/ack-recording-consent', {
+          await fetch(PEAKABU_SERVER + '/auth/ack-recording-consent', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + window.authToken }
           });
@@ -4991,7 +4998,7 @@
       // SESSION
       // =====================
       window.createSession = function() {
-        fetch('https://peakabu.app/sessions', {
+        fetch(PEAKABU_SERVER + '/sessions', {
           method: 'POST',
           headers: { 'Content-Type':'application/json', 'Authorization':'Bearer '+window.authToken },
           // Members only: the people in the session, plus anyone the host
@@ -5040,7 +5047,7 @@
       };
 
       function connectToSession(code, username) {
-        window.socket = io('https://peakabu.app', { auth: { token: window.authToken } });
+        window.socket = io(PEAKABU_SERVER, { auth: { token: window.authToken } });
 
         window.socket.on('connect_error', function(err) {
           if (err.message==='auth_required'||err.message==='auth_invalid') { alert('Session expired. Please log in again.'); logoutUser(); }
@@ -5063,7 +5070,7 @@
           document.getElementById('sessionPanel-disconnected').style.display = 'none';
           document.getElementById('sessionPanel-connected').style.display = 'block';
           document.getElementById('sessionCodeDisplay').textContent = data.code;
-          document.getElementById('playerLink').href = 'https://peakabu.app/player?code=' + data.code;
+          document.getElementById('playerLink').href = PEAKABU_SERVER + '/player?code=' + data.code;
           var ilBtn = document.getElementById('inviteLinkHeaderBtn');
           if (ilBtn) {
             ilBtn.style.display = 'flex';
@@ -6371,14 +6378,14 @@
         window.sessionWatch = null;
         renderWatchControls();
         if (!window.isSessionHost || !window.authToken || !code) return;
-        fetch('https://peakabu.app/sessions/' + encodeURIComponent(code) + '/public', { headers: { 'Authorization': 'Bearer ' + window.authToken } })
+        fetch(PEAKABU_SERVER + '/sessions/' + encodeURIComponent(code) + '/public', { headers: { 'Authorization': 'Bearer ' + window.authToken } })
           .then(function(r) { return r.ok ? r.json() : null; })
           .then(function(d) { if (d && window.currentSessionCode === code) { window.sessionWatch = d; renderWatchControls(); } })
           .catch(function() {});
       };
       window.hideWatchControls = function() { window.sessionWatch = null; renderWatchControls(); };
       function watchRequest(path, method, body) {
-        return fetch('https://peakabu.app/sessions/' + encodeURIComponent(window.currentSessionCode) + path, {
+        return fetch(PEAKABU_SERVER + '/sessions/' + encodeURIComponent(window.currentSessionCode) + path, {
           method: method,
           headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + window.authToken },
           body: body ? JSON.stringify(body) : undefined
@@ -6929,7 +6936,7 @@
        ipcRenderer.send('auth-token-updated', window.authToken);
         
        try {
-         var res = await fetch('https://peakabu.app/auth/me', { headers: { 'Authorization':'Bearer '+window.authToken } });
+         var res = await fetch(PEAKABU_SERVER + '/auth/me', { headers: { 'Authorization':'Bearer '+window.authToken } });
          // recordingConsentSeen: the auto-login path never read it, so the
          // "Before you start recording" notice came back after every restart.
          if (res.ok) { var d = await res.json(); updateTierBadge(d.tier, d.tierExpiresAt); renderDiscordStatus(!!d.discordLinked, d.discordUsername); window.recordingConsentSeen = !!d.recordingConsentSeen; checkPrivacyConsent(d); showAuthLoggedIn(d.username); }
@@ -6949,7 +6956,7 @@
       async function syncServerSessionHistory() {
         if (!window.authToken) return;
         try {
-          var res = await fetch('https://peakabu.app/sessions/mine', {
+          var res = await fetch(PEAKABU_SERVER + '/sessions/mine', {
             headers: { 'Authorization': 'Bearer ' + window.authToken }
           });
           if (!res.ok) return;
@@ -7083,7 +7090,7 @@
         return;
       }
         try {
-          var res = await fetch('https://peakabu.app/auth/register', {
+          var res = await fetch(PEAKABU_SERVER + '/auth/register', {
             method:'POST', headers:{'Content-Type':'application/json'},
             body: JSON.stringify({ username:username, password:password, acceptedTerms:true, platform:'pc' })
           });
@@ -7101,7 +7108,7 @@
         var password = document.getElementById('authPasswordInput').value;
         if (!username || !password) { showAuthError('Fill in both fields'); return; }
         try {
-          var res = await fetch('https://peakabu.app/auth/login', {
+          var res = await fetch(PEAKABU_SERVER + '/auth/login', {
             method:'POST', headers:{'Content-Type':'application/json'},
             body: JSON.stringify({ username:username, password:password, platform:'pc' })
           });
@@ -7121,7 +7128,7 @@
         // Free this PC's login slot on the server (an account can be signed
         // in at 2 places). Fire-and-forget: logging out never waits on it.
         if (window.authToken) {
-          try { fetch('https://peakabu.app/auth/logout', { method: 'POST', headers: { 'Authorization': 'Bearer ' + window.authToken } }).catch(function () {}); } catch (e) {}
+          try { fetch(PEAKABU_SERVER + '/auth/logout', { method: 'POST', headers: { 'Authorization': 'Bearer ' + window.authToken } }).catch(function () {}); } catch (e) {}
         }
         clearAuthState();
         renderDiscordStatus(false);
@@ -7205,7 +7212,7 @@
         btn.disabled = true;
         err.style.display = 'none';
         try {
-          var res = await fetch('https://peakabu.app/auth/accept-privacy', {
+          var res = await fetch(PEAKABU_SERVER + '/auth/accept-privacy', {
             method: 'POST',
             headers: { 'Authorization': 'Bearer ' + window.authToken }
           });
@@ -7242,7 +7249,7 @@
       // Testing phase (server /api/testing): banner on, Kickstarter button off.
       // Nothing is for sale while we test; Redeem stays for existing codes.
       (function loadTestingBanner() {
-        fetch('https://peakabu.app/api/testing').then(function (r) { return r.json(); }).then(function (t) {
+        fetch(PEAKABU_SERVER + '/api/testing').then(function (r) { return r.json(); }).then(function (t) {
           if (!t || !t.active) return;
           var el = document.getElementById('testBanner');
           if (el) {
@@ -7332,7 +7339,7 @@
         btn.disabled = true;
         btn.textContent = 'Opening Discord...';
         try {
-          var res = await fetch('https://peakabu.app/auth/discord/link-url', {
+          var res = await fetch(PEAKABU_SERVER + '/auth/discord/link-url', {
             headers: { 'Authorization': 'Bearer ' + window.authToken }
           });
           var data = await res.json();
@@ -7352,7 +7359,7 @@
       async function refreshAccountStatus() {
         if (!window.authToken) return;
         try {
-          var res = await fetch('https://peakabu.app/auth/me', { headers: { 'Authorization': 'Bearer ' + window.authToken } });
+          var res = await fetch(PEAKABU_SERVER + '/auth/me', { headers: { 'Authorization': 'Bearer ' + window.authToken } });
           if (!res.ok) return;
           var d = await res.json();
           updateTierBadge(d.tier, d.tierExpiresAt);
@@ -7387,7 +7394,7 @@
         msg.className = 'redeem-msg';
         msg.textContent = 'Checking...';
         try {
-          var res = await fetch('https://peakabu.app/auth/redeem', {
+          var res = await fetch(PEAKABU_SERVER + '/auth/redeem', {
             method: 'POST',
             headers: { 'Content-Type':'application/json', 'Authorization':'Bearer '+window.authToken },
             body: JSON.stringify({ code: code })

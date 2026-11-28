@@ -14,6 +14,12 @@ const { createRateLimiter } = require('../ratelimit');
 
 const joinLookupLimiter = createRateLimiter({ windowMs: 60000, max: 20 });
 
+// The desktop app's link scheme. Live: peakabu://. The staging server sets
+// DEEPLINK_SCHEME=peakabu-staging in its .env so its invites open the
+// separate "Peakabu Staging" app, never the real one.
+const DEEPLINK_SCHEME = /^[a-z][a-z0-9-]{0,30}$/.test(process.env.DEEPLINK_SCHEME || '')
+  ? process.env.DEEPLINK_SCHEME : 'peakabu';
+
 const BRAND = {
   bg: '#0a1611', card: '#0f2318', border: '#1e3527',
   teal: '#39d3a0', tealDim: '#1d9e75', text: '#e8f5ec',
@@ -27,7 +33,7 @@ function esc(s) {
 }
 
 function page({ code, host, memberCount, valid, reason }) {
-  const deepLink = `peakabu://join/${code}?autostart=1`;
+  const deepLink = `${DEEPLINK_SCHEME}://join/${code}?autostart=1`;
   const title = valid
     ? `Join ${esc(host)}'s Peakabu squad`
     : 'Peakabu session unavailable';

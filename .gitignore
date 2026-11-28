@@ -16,3 +16,4 @@ server/generation-usage.db
 server/generation-usage.db-shm
 server/generation-usage.db-wal
 server/sessions.json
+client/dist-staging/

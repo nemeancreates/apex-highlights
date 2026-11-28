@@ -7,7 +7,8 @@
   "scripts": {
     "start": "electron .",
     "build": "electron-builder --win",
-    "build:store": "electron-builder --win appx"
+    "build:store": "electron-builder --win appx",
+    "build:staging": "electron-builder --win --config electron-builder.staging.js"
   },
   "keywords": [],
   "license": "ISC",
@@ -25,7 +26,9 @@
       "!ffmpeg/**",
       "!old_main.js",
       "!index-backup.html",
-      "!_block0.js"
+      "!_block0.js",
+      "!electron-builder.staging.js",
+      "!dist-staging/**"
     ],
     "extraResources": [
       {

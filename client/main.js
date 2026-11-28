@@ -9,6 +9,12 @@ const fs = require('fs');
 const os = require('os');
 const FormData = require('form-data');
 const https = require('https');
+// Which server this copy talks to: live, or staging for test builds
+// (see server-config.js).
+const SERVER_CFG = require('./server-config');
+// A staging copy keeps its own app data (login, prefs, upload queue) and
+// its own single-instance lock, so it never touches the real install.
+if (SERVER_CFG.APP_DATA_NAME) app.setPath('userData', path.join(app.getPath('appData'), SERVER_CFG.APP_DATA_NAME));
 const { checkForUpdates } = require('./updater');
 const { buildReelLocally } = require('./aireel-client');
 
@@ -34,6 +40,7 @@ if (SENTRY_DSN) {
   sentryInit({
     dsn: SENTRY_DSN,
     release: `peak-abu@${app.getVersion()}`,
+    environment: SERVER_CFG.IS_LIVE ? 'production' : 'staging',
     // Keep to what the Privacy Policy (section 5.4) says crash reports hold.
     // These are Sentry's defaults today; written out so a future update can't
     // quietly change them: no IP address, cookies or request headers; no
@@ -58,7 +65,7 @@ function getFFmpegPath() {
 // mandatory: without it a second copy of the app launches, fights over the
 // hotkey registration, and the running session never sees the link.
 // ================================
-const PROTOCOL = 'peakabu';
+const PROTOCOL = SERVER_CFG.PROTOCOL;   // 'peakabu', or 'peakabu-staging' on staging
 let pendingDeepLink = null;
 
 if (!app.requestSingleInstanceLock()) {
@@ -68,7 +75,7 @@ if (!app.requestSingleInstanceLock()) {
 
 function parseDeepLink(url) {
   if (typeof url !== 'string') return null;
-  const m = /^peakabu:\/\/join\/([A-Za-z0-9]{4,6})/i.exec(url.trim());
+  const m = new RegExp('^' + PROTOCOL + ':\\/\\/join\\/([A-Za-z0-9]{4,6})', 'i').exec(url.trim());
   if (!m) return null;
   return {
     code: m[1].toUpperCase(),
@@ -112,7 +119,7 @@ app.on('open-url', (event, url) => {
   routeDeepLink(parseDeepLink(url));
 });
 
-const DEFAULT_BUFFER_DIR = path.join(os.tmpdir(), 'apex-highlights-buffer');
+const DEFAULT_BUFFER_DIR = path.join(os.tmpdir(), SERVER_CFG.BUFFER_NAME);
 const DEFAULT_CLIPS_DIR = path.join(app.getPath('videos'), 'PeakAbu');
 const USER_PREFS_PATH = path.join(app.getPath('userData'), 'user-preferences.json');
 const USER_PREFS_BACKUP = USER_PREFS_PATH + '.bak';   // last good copy
@@ -353,8 +360,8 @@ function clampPlayerDockedWidth(desired, winWidth) {
 
 function playerUrlFor(code, token, username) {
   const clean = String(code || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
-  if (clean.length < 4) return 'https://peakabu.app/player';
-  let url = `https://peakabu.app/player?code=${clean}`;
+  if (clean.length < 4) return SERVER_CFG.SERVER + '/player';
+  let url = `${SERVER_CFG.SERVER}/player?code=${clean}`;
   // Credentials only ever get attached here — when the app opens the
   // player for ITS OWN logged-in user. Never put these on a link meant
   // to be shared (Copy Invite Link / the player's own "copy share link"
@@ -1331,7 +1338,7 @@ function killFFmpegTree(proc) {
 function sweepOrphanedFFmpeg() {
   if (process.platform !== 'win32') return;
   try {
-    const marker = 'apex-highlights-buffer';
+    const marker = SERVER_CFG.BUFFER_NAME;
     const ps = [
       '-NoProfile', '-Command',
       `Get-CimInstance Win32_Process -Filter "Name='ffmpeg.exe'" | ` +
@@ -1426,7 +1433,7 @@ function loadUserPreferences() {
 
   if (prefs.storageDirectory && fs.existsSync(prefs.storageDirectory)) {
     CLIPS_DIR = path.join(prefs.storageDirectory, 'PeakAbu');
-    BUFFER_DIR = path.join(prefs.storageDirectory, '.apex-highlights-buffer');
+    BUFFER_DIR = path.join(prefs.storageDirectory, '.' + SERVER_CFG.BUFFER_NAME);
   }
 
   if (prefs.hotkey && isValidHotkey(prefs.hotkey)) {
@@ -1679,7 +1686,7 @@ function spawnFFmpegLow(args) {
 // appendFileSync on every stderr chunk was a blocking syscall several
 // times a second for the entire recording session.
 // ================================
-const FFMPEG_LOG_PATH = path.join(os.tmpdir(), 'peakabu-ffmpeg.log');
+const FFMPEG_LOG_PATH = path.join(os.tmpdir(), SERVER_CFG.FFMPEG_LOG_NAME);
 let ffmpegLogBuf = '';
 let ffmpegLogTimer = null;
 
@@ -2569,7 +2576,7 @@ function startRecording(monitor) {
   if (fullSessionMode) startDiskWatcher();
 
   ffmpegProcess.on('error', (err) => {
-    const logPath = path.join(os.tmpdir(), 'peakabu-ffmpeg.log');
+    const logPath = path.join(os.tmpdir(), SERVER_CFG.FFMPEG_LOG_NAME);
     fs.appendFileSync(logPath, 'SPAWN ERROR: ' + err.message + '\n');
     console.log('FFmpeg spawn error:', err.message);
   });
@@ -2597,7 +2604,7 @@ function startRecording(monitor) {
     if (isTransientCaptureLoss && transientCaptureRetries < MAX_TRANSIENT_CAPTURE_RETRIES) {
       transientCaptureRetries++;
       const backoffMs = Math.min(1500 * transientCaptureRetries, 8000);
-      const logPath = path.join(os.tmpdir(), 'peakabu-ffmpeg.log');
+      const logPath = path.join(os.tmpdir(), SERVER_CFG.FFMPEG_LOG_NAME);
       fs.appendFileSync(logPath,
         `\n=== ENGINE [${engine}] transient capture loss (${transientCaptureRetries}/${MAX_TRANSIENT_CAPTURE_RETRIES}) — retrying same engine in ${backoffMs}ms ===\n${stderrTail.slice(-400)}\n`);
       console.log(`Transient capture loss on [${engine}] — retry ${transientCaptureRetries}/${MAX_TRANSIENT_CAPTURE_RETRIES} in ${backoffMs}ms`);
@@ -2619,7 +2626,7 @@ function startRecording(monitor) {
     const earlyFailure = !isTransientCaptureLoss && code !== 0 && ranForMs < 6000;
 
     if (earlyFailure) {
-      const logPath = path.join(os.tmpdir(), 'peakabu-ffmpeg.log');
+      const logPath = path.join(os.tmpdir(), SERVER_CFG.FFMPEG_LOG_NAME);
       fs.appendFileSync(logPath, `\n=== ENGINE [${engine}] FAILED (code ${code}, ${ranForMs}ms) — trying next engine ===\n`);
       console.log(`Engine [${engine}] failed early — advancing ladder. Tail:`, stderrTail.slice(-400));
 
@@ -2636,7 +2643,7 @@ function startRecording(monitor) {
     }
 
     ffmpegProcess = null;
-    const logPath = path.join(os.tmpdir(), 'peakabu-ffmpeg.log');
+    const logPath = path.join(os.tmpdir(), SERVER_CFG.FFMPEG_LOG_NAME);
     fs.appendFileSync(logPath, `\n=== ENGINE [${engine}] DIED MID-SESSION (code ${code}, after ${(ranForMs/1000).toFixed(0)}s) ===\n${stderrTail.slice(-800)}\n`);
     console.log(`Capture died mid-session [${engine}] code ${code} after ${(ranForMs/1000).toFixed(0)}s — tail:`, stderrTail.slice(-400));
 
@@ -2877,7 +2884,7 @@ function putStar(code, momentTs) {
   return new Promise((resolve) => {
     if (!authToken) { resolve(0); return; }
     const req = https.request({
-      protocol: 'https:', host: 'peakabu.app', port: 443,
+      protocol: 'https:', host: SERVER_CFG.HOST, port: SERVER_CFG.PORT,
       path: `/sessions/${code}/stars/${momentTs}`, method: 'PUT',
       headers: { 'Authorization': 'Bearer ' + authToken, 'Content-Length': 0 }
     }, (res) => {
@@ -4540,7 +4547,7 @@ async function runUploadSpeedTest(force) {
   speedTestRunning = true;
   broadcastQueueState();
   try {
-    const r = await measureUploadSpeed(() => runSpeedTest({ token: authToken }));
+    const r = await measureUploadSpeed(() => runSpeedTest({ token: authToken, host: SERVER_CFG.HOST, port: SERVER_CFG.PORT }));
     if (r.ok && r.mbps > 0) {
       uploadSettings.measuredMbps = r.mbps;
       uploadSettings.testedAt = Date.now();
@@ -4824,7 +4831,7 @@ function withdrawPlaceholder(code, uploadId) {
   if (!authToken) return;
   try {
     const req = https.request({
-      protocol: 'https:', host: 'peakabu.app', port: 443, method: 'DELETE',
+      protocol: 'https:', host: SERVER_CFG.HOST, port: SERVER_CFG.PORT, method: 'DELETE',
       path: `/sessions/${encodeURIComponent(code)}/uploads/${encodeURIComponent(uploadId)}`,
       headers: { 'Authorization': 'Bearer ' + authToken }
     }, (res) => {
@@ -5065,7 +5072,7 @@ function performUpload(sessionCode, videoPath, metadataPath, uploadKey, onDoneCa
   }
 
   const req = form.submit({
-    protocol: 'https:', host: 'peakabu.app', port: 443,
+    protocol: 'https:', host: SERVER_CFG.HOST, port: SERVER_CFG.PORT,
     path: `/sessions/${sessionCode}/upload`, method: 'POST',
     headers: { 'Authorization': 'Bearer ' + authToken }
   }, (err, res) => {
@@ -5172,7 +5179,7 @@ function performPostMeta(uploadKey, entry, onDoneCaller) {
   });
 
   const req = form.submit({
-    protocol: 'https:', host: 'peakabu.app', port: 443,
+    protocol: 'https:', host: SERVER_CFG.HOST, port: SERVER_CFG.PORT,
     path: `/sessions/${entry.sessionCode}/upload-pending`, method: 'POST',
     headers: { 'Authorization': 'Bearer ' + authToken }
   }, (err, res) => {
@@ -5254,7 +5261,7 @@ function performAttachVideo(uploadKey, entry, onDoneCaller) {
   });
 
   const req = form.submit({
-    protocol: 'https:', host: 'peakabu.app', port: 443,
+    protocol: 'https:', host: SERVER_CFG.HOST, port: SERVER_CFG.PORT,
     path: `/sessions/${entry.sessionCode}/uploads/${encodeURIComponent(entry.uploadId)}/video`, method: 'POST',
     headers: { 'Authorization': 'Bearer ' + authToken }
   }, (err, res) => {
@@ -5383,7 +5390,7 @@ function fetchSessionUploads(code) {
       resolve(result);
     };
     const req = https.request({
-      protocol: 'https:', host: 'peakabu.app', port: 443,
+      protocol: 'https:', host: SERVER_CFG.HOST, port: SERVER_CFG.PORT,
       path: `/sessions/${code}/uploads`, method: 'GET',
       // Members-only sessions need to know who's asking.
       headers: authToken ? { Authorization: `Bearer ${authToken}` } : {}
@@ -6564,8 +6571,11 @@ function createWindow() {
 
   ipcMain.handle('get-join-link', (event, code) => {
     const clean = String(code || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
-    return clean.length >= 4 ? `https://peakabu.app/join/${clean}` : null;
+    return clean.length >= 4 ? `${SERVER_CFG.SERVER}/join/${clean}` : null;
   });
+
+  // index.html normally require()s server-config.js itself; this is its fallback.
+  ipcMain.on('server-config', (event) => { event.returnValue = SERVER_CFG; });
 
   // Nominal buffer size (maxChunks * CHUNK_SECONDS) is a LIE for the first
   // few minutes of a session and after any mid-session capture restart —
@@ -6639,7 +6649,7 @@ function createWindow() {
 
     tryWipe(BUFFER_DIR, true);            // active buffer (may be custom path)
     tryWipe(DEFAULT_BUFFER_DIR, true);    // default temp buffer
-    tryWipe(path.join(os.tmpdir(), 'peakabu-ffmpeg.log'), false);
+    tryWipe(path.join(os.tmpdir(), SERVER_CFG.FFMPEG_LOG_NAME), false);
     try {
       fs.readdirSync(os.tmpdir())
         .filter(f => /^PeakAbu-Update-\d+\.exe$/i.test(f))
@@ -6965,7 +6975,7 @@ function createWindow() {
       if (!authToken) { resolve({ applicable: false }); return; }
 
       const req = https.request({
-        protocol: 'https:', host: 'peakabu.app', port: 443,
+        protocol: 'https:', host: SERVER_CFG.HOST, port: SERVER_CFG.PORT,
         path: '/account/aireel-usage', method: 'GET',
         headers: { 'Authorization': 'Bearer ' + authToken }
       }, (res) => {
@@ -7030,7 +7040,7 @@ function pingFirstLaunch() {
   const version = app.getVersion();
   const body = JSON.stringify({ platform: 'pc', version });
   const req = https.request({
-    protocol: 'https:', host: 'peakabu.app', port: 443, path: '/api/ping/launch', method: 'POST', timeout: 8000,
+    protocol: 'https:', host: SERVER_CFG.HOST, port: SERVER_CFG.PORT, path: '/api/ping/launch', method: 'POST', timeout: 8000,
     headers: { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body), 'User-Agent': `PeakabuClient/${version}` }
   }, (res) => {
     res.resume();
@@ -7077,7 +7087,8 @@ app.whenReady().then(async () => {
   // being blocked in other apps (see HOTKEYS THAT DON'T STEAL THE KEY).
   startKeyWatcher();
   // Store builds are updated by the Microsoft Store, never by our own installer.
-  if (!process.windowsStore) setTimeout(() => checkForUpdates(mainWindow), 3000);
+  // Staging copies never auto-update (they'd pull the live installer).
+  if (!process.windowsStore && SERVER_CFG.IS_LIVE) setTimeout(() => checkForUpdates(mainWindow), 3000);
 });
 
 let isCleaningUp = false;
