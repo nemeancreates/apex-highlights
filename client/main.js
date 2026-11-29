@@ -6651,7 +6651,7 @@ function createWindow() {
   });
 
   // ---- Event mode: event-window.html <-> the main window's session socket ----
-  const EVENT_ACTIONS = new Set(['event-lobby-state', 'event-squad-pick', 'event-squad-move', 'event-lobby-lock', 'event-squad-size']);
+  const EVENT_ACTIONS = new Set(['event-lobby-state', 'event-squad-pick', 'event-squad-move', 'event-lobby-lock', 'event-squad-size', 'event-squad-count']);
   // Main window: joined an event session (open: true opens the lobby).
   ipcMain.on('event-session', (event, info) => {
     if (!mainWindow || event.sender !== mainWindow.webContents || !info || !info.code) return;

@@ -3,9 +3,13 @@
 <head>
 <meta charset="UTF-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:;">
-<title>Peakabu — Event lobby</title>
+<title>Peakabu — Event</title>
 <!--
-  EVENT WINDOW — event mode step 1: the sorting lobby.
+  EVENT WINDOW — event mode's own window, one tab per part of event mode:
+    Lobby     sorting players into squads (step 1, built)
+    Matches   match maps, after each match ends (step 4, not built yet)
+    Playback  auto-jumping multi-POV match playback (step 5, not built yet)
+    Setup     host only: game connection / observer setup (step 9, not built yet)
   Opened by main.js (openEventWindow) when the user is in an event session.
   This window has no socket of its own: the main window holds the session's
   socket. Actions go event window -> main (ipc 'event-action') -> main
@@ -16,8 +20,10 @@
 <style>
   * { box-sizing: border-box; }
   body { margin: 0; background: #0a1611; color: #c8d6cd; font-family: 'Segoe UI', Arial, sans-serif; font-size: 14px; line-height: 1.45; }
-  button { font-family: inherit; cursor: pointer; }
-  .wrap { padding: 18px 20px 24px; display: flex; flex-direction: column; gap: 14px; min-height: 100vh; }
+  button, select { font-family: inherit; cursor: pointer; }
+  .wrap { padding: 16px 20px 24px; display: flex; flex-direction: column; gap: 14px; min-height: 100vh; }
+
+  /* ---- header + tabs ---- */
   header { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
   .title { font-size: 18px; font-weight: 600; color: #e8f5ec; display: flex; align-items: center; gap: 8px; }
   .badge { font-size: 11px; font-weight: 600; letter-spacing: .4px; color: #04140d; background: #39d3a0; border-radius: 4px; padding: 1px 6px; }
@@ -28,40 +34,73 @@
   .btn:hover { border-color: #39d3a0; color: #e8f5ec; }
   .btn.primary { color: #04140d; background: #1d9e75; border-color: #1d9e75; }
   .btn.primary:hover { background: #39d3a0; }
-  .btn:disabled { opacity: .45; cursor: default; }
-  .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; background: #0f2318; border: 1px solid #1e3527; border-radius: 10px; padding: 10px 14px; }
-  .bar .label { font-size: 12px; color: #8aa595; }
-  .you { font-size: 15px; color: #e8f5ec; }
-  .you strong { color: #39d3a0; }
-  .seg { display: inline-flex; border: 1px solid #2a4636; border-radius: 8px; overflow: hidden; }
-  .seg button { padding: 5px 11px; font-size: 13px; color: #8fbfa3; background: #14291d; border: none; border-right: 1px solid #2a4636; }
-  .seg button:last-child { border-right: none; }
-  .seg button.on { color: #04140d; background: #39d3a0; }
-  .seg button:disabled { opacity: .45; cursor: default; }
-  .lock { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: #c8d6cd; }
-  .lock input { accent-color: #39d3a0; width: 16px; height: 16px; }
-  .locked-note { font-size: 12px; color: #e0c66a; }
+  .tabs { display: flex; gap: 4px; border-bottom: 1px solid #1e3527; }
+  .tab { padding: 8px 16px; font-size: 14px; color: #8aa595; background: transparent; border: none; border-bottom: 2px solid transparent; margin-bottom: -1px; }
+  .tab:hover { color: #e8f5ec; }
+  .tab.on { color: #e8f5ec; border-bottom-color: #39d3a0; }
+  .tab .soon { font-size: 10px; color: #5f7a6b; margin-left: 4px; }
+  .tab.host-tab.on { border-bottom-color: #e0c66a; }
+  .pane { display: none; flex-direction: column; gap: 14px; }
+  .pane.on { display: flex; }
+
+  /* ---- host controls: its own gold box, unlike any squad card ---- */
+  .hostbox { border: 2px solid #c9a83c; background: linear-gradient(180deg, rgba(224,198,106,.10), rgba(224,198,106,.03)); border-radius: 12px; padding: 12px 16px 14px; display: flex; flex-direction: column; gap: 12px; }
+  .hostbox-head { display: flex; align-items: center; gap: 8px; color: #f0dc95; font-size: 15px; font-weight: 600; }
+  .hostbox-head .sub { font-size: 12px; font-weight: 400; color: #b9a66a; }
+  .stats { display: flex; flex-wrap: wrap; gap: 8px; }
+  .stat { min-width: 120px; flex: 1; background: rgba(10,22,17,.6); border: 1px solid #4a4020; border-radius: 8px; padding: 6px 10px; }
+  .stat .n { font-size: 20px; font-weight: 600; color: #f0dc95; line-height: 1.2; }
+  .stat .l { font-size: 12px; color: #b9a66a; }
+  .stat.warn .n { color: #ffb066; }
+  .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 18px; }
+  .ctl { display: flex; align-items: center; gap: 8px; }
+  .ctl .label { font-size: 13px; color: #d9c98f; }
+  .dd { appearance: none; -webkit-appearance: none; padding: 6px 30px 6px 10px; font-size: 13px; color: #f0dc95; background: #1a1a10 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M0 0l5 6 5-6z' fill='%23e0c66a'/%3E%3C/svg%3E") no-repeat right 10px center; border: 1px solid #6b5a24; border-radius: 8px; min-width: 130px; }
+  .dd:hover, .dd:focus { border-color: #e0c66a; outline: none; }
+  .dd option { background: #1a1a10; color: #f0dc95; }
+  .dd option:disabled { color: #6b5a24; }
+  .switch { display: inline-flex; align-items: center; gap: 8px; background: none; border: none; padding: 0; color: #d9c98f; font-size: 13px; }
+  .switch .track { width: 38px; height: 22px; border-radius: 11px; background: #2a2a1a; border: 1px solid #6b5a24; position: relative; transition: background .15s; }
+  .switch .knob { position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #d9c98f; transition: left .15s; }
+  .switch.on .track { background: #c9a83c; }
+  .switch.on .knob { left: 18px; background: #1a1405; }
+  .hosthint { font-size: 12px; color: #b9a66a; }
+
+  /* ---- you bar ---- */
+  .you { display: flex; align-items: center; gap: 10px; background: #0f2318; border: 1px solid #1e3527; border-radius: 10px; padding: 10px 14px; font-size: 15px; color: #e8f5ec; }
+  .you .dot { width: 14px; height: 14px; }
+
+  /* ---- squad cards: outlined in their team color ---- */
   .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 10px; }
-  .card { background: #0c1c14; border: 1px solid #24402e; border-radius: 10px; padding: 9px 10px; display: flex; flex-direction: column; gap: 6px; min-height: 92px; }
+  .card { --c: #2a4636; border: 2px solid var(--c); border-radius: 10px; padding: 8px 10px 10px; display: flex; flex-direction: column; gap: 6px; min-height: 96px; background: #0c1c14; }
   .card.pickable { cursor: pointer; }
-  .card.pickable:hover { border-color: #39d3a0; }
-  .card.mine { border-color: #39d3a0; box-shadow: 0 0 0 1px #39d3a0 inset; }
-  .card.full { opacity: .8; }
-  .card.over { border-color: #39d3a0; background: rgba(57,211,160,.08); }
-  .card.nosquad { border-style: dashed; border-color: #7a5e1f; }
-  .card-head { display: flex; align-items: center; gap: 7px; font-size: 13px; color: #e8f5ec; }
-  .card-head .count { margin-left: auto; font-size: 12px; color: #8aa595; }
+  .card.pickable:hover { box-shadow: 0 0 0 2px var(--c), 0 0 14px -4px var(--c); }
+  .card.mine { box-shadow: 0 0 0 2px var(--c), 0 0 18px -2px var(--c); }
+  .card.full:not(.mine) { opacity: .75; }
+  .card.over { box-shadow: 0 0 0 3px #39d3a0; }
+  .card.nosquad { --c: #7a6a3a; border-style: dashed; background: #0f1a12; }
+  .card-head { display: flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 600; color: #e8f5ec; }
+  .card-head .count { margin-left: auto; font-size: 12px; font-weight: 400; color: #8aa595; }
+  .card-head .you-tag { font-size: 10px; font-weight: 600; color: #04140d; background: var(--c); border-radius: 3px; padding: 0 5px; }
   .dot { flex: 0 0 auto; width: 13px; height: 13px; border-radius: 50%; border: 2px solid #0b0b0b; }
   .chip { font-size: 12px; color: #e8f5ec; background: #14291d; border: 1px solid #2a4636; border-radius: 6px; padding: 3px 8px; display: flex; align-items: center; gap: 6px; }
   .chip.off { color: #8aa595; border-style: dashed; }
   .chip.off::after { content: 'away'; margin-left: auto; font-size: 10px; color: #8aa595; }
   .chip.me { border-color: #39d3a0; }
+  .chip.is-host { border-color: #c9a83c; }
+  .chip.is-host::before { content: '★'; color: #e0c66a; font-size: 11px; }
   .chip[draggable="true"] { cursor: grab; }
   .chip.dragging { opacity: .4; }
   .slot { height: 24px; border: 1px dashed #24402e; border-radius: 6px; }
   .hint { font-size: 12px; color: #8aa595; }
   .empty-note { font-size: 12px; color: #8aa595; }
-  #toast { position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%); background: #3a1d1a; color: #f0b8b0; border: 1px solid #7a3a30; border-radius: 8px; padding: 8px 14px; font-size: 13px; display: none; max-width: 80%; }
+
+  /* ---- placeholder tabs ---- */
+  .soon-box { border: 1px dashed #2a4636; border-radius: 12px; padding: 28px 24px; text-align: center; color: #8aa595; }
+  .soon-box h3 { margin: 0 0 6px; font-size: 16px; color: #e8f5ec; font-weight: 600; }
+  .soon-box p { margin: 4px auto; max-width: 560px; font-size: 13px; }
+
+  #toast { position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%); background: #3a1d1a; color: #f0b8b0; border: 1px solid #7a3a30; border-radius: 8px; padding: 8px 14px; font-size: 13px; display: none; max-width: 80%; z-index: 5; }
   #toast.ok { background: #12251a; color: #b9f0d8; border-color: #39d3a0; }
   #waiting { color: #8aa595; padding: 40px 0; text-align: center; }
 </style>
@@ -69,29 +108,87 @@
 <body>
 <div class="wrap">
   <header>
-    <div class="title">🏟 Event lobby <span class="badge" id="roleBadge"></span></div>
+    <div class="title">🏟 Event <span class="badge" id="roleBadge"></span></div>
     <span class="code" id="codeEl" title="Click to copy the session code">------</span>
     <span class="spacer"></span>
     <button class="btn primary" id="inviteBtn" title="Copy the invite link — paste it in Discord">🔗 Copy invite link</button>
   </header>
 
-  <div class="bar" id="youBar">
-    <span class="you" id="youText"></span>
-    <span class="spacer"></span>
-    <button class="btn" id="leaveSquadBtn" style="display:none;">Leave squad</button>
-  </div>
+  <nav class="tabs" id="tabs">
+    <button class="tab on" data-tab="lobby">Lobby</button>
+    <button class="tab" data-tab="matches">Matches<span class="soon">soon</span></button>
+    <button class="tab" data-tab="playback">Playback<span class="soon">soon</span></button>
+    <button class="tab host-tab" data-tab="setup" id="setupTab" style="display:none;">Setup<span class="soon">soon</span></button>
+  </nav>
 
-  <div class="bar" id="hostBar" style="display:none;">
-    <span class="label">Players per squad</span>
-    <span class="seg" id="sizeSeg"></span>
-    <span class="label" id="sizeNote"></span>
-    <span class="spacer"></span>
-    <label class="lock"><input type="checkbox" id="lockBox"> Lock teams</label>
-  </div>
+  <!-- LOBBY -->
+  <section class="pane on" id="pane-lobby">
+    <div id="waiting">Connecting to the event…</div>
 
-  <div id="waiting">Connecting to the event…</div>
-  <div class="grid" id="grid" style="display:none;"></div>
-  <div class="hint" id="footHint"></div>
+    <div class="hostbox" id="hostBox" style="display:none;">
+      <div class="hostbox-head">★ Host controls <span class="sub">Only you see this box</span></div>
+      <div class="stats">
+        <div class="stat"><div class="n" id="stOnline">0</div><div class="l">players here</div></div>
+        <div class="stat" id="stLooseBox"><div class="n" id="stLoose">0</div><div class="l">without a squad</div></div>
+        <div class="stat"><div class="n" id="stSquads">0</div><div class="l">squads with players</div></div>
+        <div class="stat"><div class="n" id="stFull">0</div><div class="l">squads full</div></div>
+      </div>
+      <div class="controls">
+        <label class="ctl">
+          <span class="label">Squad size</span>
+          <select class="dd" id="sizeSelect"></select>
+        </label>
+        <label class="ctl">
+          <span class="label">Number of squads</span>
+          <select class="dd" id="countSelect"></select>
+        </label>
+        <div class="ctl">
+          <button class="switch" id="lockSwitch" title="Locked: players can't change squads. You still can.">
+            <span class="track"><span class="knob"></span></span>
+            <span id="lockLabel">Teams open</span>
+          </button>
+        </div>
+      </div>
+      <div class="hosthint" id="hostHint"></div>
+    </div>
+
+    <div class="you" id="youBar" style="display:none;">
+      <span class="dot" id="youDot" style="display:none;"></span>
+      <span id="youText"></span>
+      <span class="spacer"></span>
+      <button class="btn" id="leaveSquadBtn" style="display:none;">Leave squad</button>
+    </div>
+
+    <div class="grid" id="grid" style="display:none;"></div>
+    <div class="hint" id="footHint"></div>
+  </section>
+
+  <!-- MATCHES (step 4) -->
+  <section class="pane" id="pane-matches">
+    <div class="soon-box">
+      <h3>Match maps</h3>
+      <p>Each match shows up here when it ends: the map with every squad, the fights, and the clips from each area.</p>
+      <p>Not built yet. Comes after highlights are saved per squad.</p>
+    </div>
+  </section>
+
+  <!-- PLAYBACK (step 5) -->
+  <section class="pane" id="pane-playback">
+    <div class="soon-box">
+      <h3>Match playback</h3>
+      <p>Plays a whole match moment to moment in your grid size (2×2, 3×3, 4×4), follows a team or 1–2 players, and fades squads as they go out.</p>
+      <p>Not built yet.</p>
+    </div>
+  </section>
+
+  <!-- SETUP (host only, step 9) -->
+  <section class="pane" id="pane-setup">
+    <div class="soon-box">
+      <h3>Game connection</h3>
+      <p>Connect an observer PC to the game's live data, for player positions on the map and drops, knocks, revives and respawns captured automatically.</p>
+      <p>Not built yet. Needs a real custom match to test with.</p>
+    </div>
+  </section>
 </div>
 <div id="toast"></div>
 
@@ -103,6 +200,7 @@
     '#FF4FD8', '#FF7A7A', '#FFC247', '#C6FF3F', '#3FFFC2', '#5CC8FF', '#8A8CFF', '#E07BFF',
     '#FFA3C7', '#FFD9A0', '#B8FFB0', '#A0F4FF', '#E8E8E8', '#FFB3FF', '#B3FFE0', '#FFE0B3'];
   const colorFor = (n) => SQUAD_COLORS[(n - 1) % SQUAD_COLORS.length];
+  const SIZE_NAMES = { 1: 'Solos', 2: 'Duos', 3: 'Trios', 4: 'Quads' };
 
   let me = null;        // my username
   let code = null;      // session code
@@ -141,10 +239,18 @@
     return e;
   }
 
+  // ---- tabs ----
+  function showTab(name) {
+    document.querySelectorAll('.tab').forEach((t) => t.classList.toggle('on', t.dataset.tab === name));
+    document.querySelectorAll('.pane').forEach((p) => p.classList.toggle('on', p.id === 'pane-' + name));
+  }
+  document.querySelectorAll('.tab').forEach((t) => t.addEventListener('click', () => showTab(t.dataset.tab)));
+
   function chip(name) {
     const online = (lobby.online || []).includes(name);
-    const c = el('span', 'chip' + (online ? '' : ' off') + (name === me ? ' me' : ''));
-    c.appendChild(document.createTextNode(name + (name === lobby.host ? ' (host)' : '')));
+    const c = el('span', 'chip' + (online ? '' : ' off') + (name === me ? ' me' : '') + (name === lobby.host ? ' is-host' : ''));
+    c.appendChild(document.createTextNode(name));
+    if (name === lobby.host) c.title = 'Host';
     if (isHost()) {
       c.draggable = true;
       c.addEventListener('dragstart', (e) => {
@@ -154,6 +260,7 @@
         e.dataTransfer.setData('text/plain', name);
       });
       c.addEventListener('dragend', () => { dragName = null; c.classList.remove('dragging'); });
+      c.addEventListener('click', (e) => e.stopPropagation());   // host: clicking a name doesn't join that squad
     }
     return c;
   }
@@ -173,49 +280,100 @@
     });
   }
 
+  // Fills a dropdown. Options the server would refuse are greyed out with
+  // the reason, so the host sees why instead of getting an error.
+  function fillSelect(sel, items, current) {
+    if (document.activeElement === sel) return;   // don't rebuild under the host's cursor
+    sel.textContent = '';
+    items.forEach((it) => {
+      const o = el('option', null, it.label);
+      o.value = String(it.value);
+      o.disabled = !!it.disabled;
+      if (it.value === current) o.selected = true;
+      sel.appendChild(o);
+    });
+  }
+
+  function renderHostBox(locked, size) {
+    const squads = lobby.squads || {};
+    const online = lobby.online || [];
+    const loose = online.filter((nm) => squadOf(nm) === null).length;
+    const withPlayers = Object.values(squads).filter((n) => n && n.length).length;
+    const full = Object.values(squads).filter((n) => n && n.length >= size).length;
+    $('stOnline').textContent = String(online.length);
+    $('stLoose').textContent = String(loose);
+    $('stLooseBox').classList.toggle('warn', loose > 0);
+    $('stSquads').textContent = withPlayers + ' / ' + lobby.squadCount;
+    $('stFull').textContent = String(full);
+
+    // Squad size: can't go below the biggest squad right now, or so big
+    // that a squad with players in it no longer fits.
+    const biggest = Math.max(0, ...Object.values(squads).map((n) => (n || []).length));
+    const highestUsed = Math.max(0, ...Object.entries(squads).filter(([, n]) => n && n.length).map(([k]) => Number(k)));
+    const sizes = [];
+    for (let s = lobby.minSquadSize; s <= lobby.maxSquadSize; s++) {
+      const name = SIZE_NAMES[s] ? SIZE_NAMES[s] + ' (' + s + ')' : s + ' per squad';
+      const roomFor = Math.min(lobby.squadLimit || 120, Math.ceil(lobby.cap / s));
+      let why = '';
+      if (s < biggest) why = ' — a squad has ' + biggest;
+      else if (roomFor < highestUsed) why = ' — only ' + roomFor + ' squads fit';
+      sizes.push({ value: s, label: name + why, disabled: !!why });
+    }
+    fillSelect($('sizeSelect'), sizes, size);
+
+    // Number of squads: can't drop squads that have players in them.
+    const counts = [];
+    for (let c = 1; c <= lobby.maxSquadCount; c++) {
+      counts.push({ value: c, label: c + (c === 1 ? ' squad' : ' squads') + (c < highestUsed ? ' — Squad ' + highestUsed + ' has players' : ''), disabled: c < highestUsed });
+    }
+    fillSelect($('countSelect'), counts, lobby.squadCount);
+
+    $('lockSwitch').classList.toggle('on', locked);
+    $('lockLabel').textContent = locked ? 'Teams locked' : 'Teams open';
+    $('hostHint').textContent = (locked
+      ? 'Players can\'t change squads right now. You can still drag anyone. '
+      : 'Players pick their own squads. ')
+      + 'Drag names to move players. Up to ' + lobby.maxSquadCount + ' squads fit this session at this squad size.';
+  }
+
   function render() {
     if (!lobby) return;
     $('waiting').style.display = 'none';
     $('grid').style.display = 'grid';
+    $('youBar').style.display = 'flex';
     $('codeEl').textContent = code || '------';
 
     const host = isHost();
     const mine = squadOf(me);
     const locked = !!lobby.locked;
     const size = lobby.squadSize;
-    const anyPlaced = Object.values(lobby.squads || {}).some((n) => n && n.length);
 
     $('roleBadge').textContent = host ? 'HOST' : 'PLAYER';
     $('roleBadge').className = 'badge' + (host ? ' host' : '');
+    $('setupTab').style.display = host ? '' : 'none';
+
+    // Host box
+    $('hostBox').style.display = host ? 'flex' : 'none';
+    if (host) renderHostBox(locked, size);
 
     // You bar
     const you = $('youText');
     you.textContent = '';
     if (mine) {
+      $('youDot').style.display = '';
+      $('youDot').style.background = colorFor(mine);
       you.appendChild(document.createTextNode('You\'re in '));
-      you.appendChild(el('strong', null, 'Squad ' + mine));
+      const s = el('strong', null, 'Squad ' + mine);
+      s.style.color = colorFor(mine);
+      you.appendChild(s);
     } else {
+      $('youDot').style.display = 'none';
       you.appendChild(document.createTextNode(locked && !host
         ? 'Teams are locked. Ask the host to place you.'
-        : 'Pick your squad below.'));
+        : host ? 'You\'re not in a squad. Click one to play in it, or stay out to just run the event.'
+               : 'Pick your squad below.'));
     }
     $('leaveSquadBtn').style.display = mine && (!locked || host) ? '' : 'none';
-
-    // Host bar
-    $('hostBar').style.display = host ? 'flex' : 'none';
-    if (host) {
-      const seg = $('sizeSeg');
-      seg.textContent = '';
-      for (let s = 1; s <= 4; s++) {
-        const b = el('button', s === size ? 'on' : '', String(s));
-        b.disabled = anyPlaced && s !== size;
-        b.title = anyPlaced ? 'Clear the squads to change the size' : (s === 1 ? 'Solos' : s === 2 ? 'Duos' : s === 3 ? 'Trios' : 'Quads');
-        b.addEventListener('click', () => { if (s !== size) send('event-squad-size', { size: s }); });
-        seg.appendChild(b);
-      }
-      $('sizeNote').textContent = anyPlaced ? '(locked in once players are placed)' : '';
-      $('lockBox').checked = locked;
-    }
 
     const grid = $('grid');
     grid.textContent = '';
@@ -233,16 +391,20 @@
     makeDropTarget(ns, null);
     grid.appendChild(ns);
 
-    // Squad cards
+    // Squad cards, each outlined in its team color
     for (let n = 1; n <= lobby.squadCount; n++) {
       const names = (lobby.squads && lobby.squads[n]) || [];
       const full = names.length >= size;
+      const color = colorFor(n);
       const card = el('div', 'card' + (n === mine ? ' mine' : '') + (full ? ' full' : ''));
+      card.style.setProperty('--c', color);
+      card.style.background = 'linear-gradient(180deg, ' + color + '1f, #0c1c14 55%)';
       const head = el('div', 'card-head');
       const dot = el('span', 'dot');
-      dot.style.background = colorFor(n);
+      dot.style.background = color;
       head.appendChild(dot);
       head.appendChild(el('span', null, 'Squad ' + n));
+      if (n === mine) head.appendChild(el('span', 'you-tag', 'YOU'));
       head.appendChild(el('span', 'count', names.length + '/' + size));
       card.appendChild(head);
       names.forEach((nm) => card.appendChild(chip(nm)));
@@ -259,13 +421,15 @@
     }
 
     $('footHint').textContent = host
-      ? 'Drag names to move players. Players can still be moved while teams are locked. Closing this window doesn\'t end the event — everyone stays in.'
-      : 'Tap a squad to join it. Closing this window doesn\'t take you out of the event.';
+      ? 'Closing this window doesn\'t end the event. Everyone stays in, and you can reopen it from the Squad Session panel.'
+      : 'Click a squad to join it. Closing this window doesn\'t take you out of the event.';
   }
 
   // ---- wiring ----
   $('leaveSquadBtn').addEventListener('click', () => send('event-squad-pick', { squad: null }));
-  $('lockBox').addEventListener('change', (e) => send('event-lobby-lock', { locked: e.target.checked }));
+  $('lockSwitch').addEventListener('click', () => send('event-lobby-lock', { locked: !(lobby && lobby.locked) }));
+  $('sizeSelect').addEventListener('change', (e) => { send('event-squad-size', { size: Number(e.target.value) }); e.target.blur(); });
+  $('countSelect').addEventListener('change', (e) => { send('event-squad-count', { count: Number(e.target.value) }); e.target.blur(); });
   $('codeEl').addEventListener('click', () => {
     if (!code) return;
     ipcRenderer.invoke('clipboard-write', code).then(() => toast('Session code copied', true));
@@ -286,7 +450,10 @@
     send('event-lobby-state');   // ask for the freshest state
   });
   ipcRenderer.on('event-lobby-update', (e, payload) => { lobby = payload; render(); });
-  ipcRenderer.on('event-lobby-error', (e, msg) => toast(String(msg || 'Something went wrong')));
+  ipcRenderer.on('event-lobby-error', (e, msg) => {
+    toast(String(msg || 'Something went wrong'));
+    render();   // put a dropdown back on the real value if the server said no
+  });
 </script>
 </body>
 </html>

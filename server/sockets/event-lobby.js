@@ -7,15 +7,18 @@
 // checked here on the server — the client only ever asks.
 //
 // session.eventState (persisted as JSON in sessions.eventState):
-//   { squadSize: 3, locked: false, squads: { "1": ["name", ...], ... } }
+//   { squadSize: 3, squadCount: 22 | null, locked: false,
+//     squads: { "1": ["name", ...], ... } }
 //
 // Rules:
-//   - Squad numbers run 1..squadCount, where squadCount fits the session's
-//     player cap (65 players at 3 per squad = 22 squads), max 40.
+//   - Squad numbers run 1..squadCount. By default squadCount fits the
+//     session's player cap (105 players at 3 per squad = 35 squads); the
+//     host can pick fewer or that many (never more), max 120.
 //   - Leaving or disconnecting KEEPS your squad (you're back in it on
 //     rejoin). Kick and ban remove you from it (see sockets/index.js).
 //   - Locked: players can't change squads; the host still can.
-//   - Squad size (1–4) can only change while nobody is placed.
+//   - Squad size (1–6) can't go below the biggest squad right now, and
+//     the squad count can't drop squads that have players in them.
 //
 // Socket events (client -> server):
 //   event-lobby-state           ask for the current state
@@ -23,6 +26,7 @@
 //   event-squad-move  {username, squad}   host only
 //   event-lobby-lock  {locked}  host only
 //   event-squad-size  {size}    host only
+//   event-squad-count {count}   host only
 // Server -> clients: event-squads-update (full state, to the whole session)
 // ================================
 const { log } = require('../logger');
@@ -32,8 +36,8 @@ const { checkSocketRate } = require('../ratelimit');
 
 const DEFAULT_SQUAD_SIZE = 3;   // Apex trios; game adapters can change this later
 const MIN_SQUAD_SIZE = 1;
-const MAX_SQUAD_SIZE = 4;
-const MAX_SQUADS = 40;
+const MAX_SQUAD_SIZE = 6;       // covers 5v5 / 6v6 team games too
+const MAX_SQUADS = 120;          // room for 105 solos
 
 function isEvent(session) {
   return !!session && session.mode === 'event';
@@ -51,10 +55,25 @@ function getState(session) {
   return st;
 }
 
+// Most squads this session can have at a given squad size.
+function maxSquadCount(session, size) {
+  const cap = session.maxMembers || 60;
+  return Math.max(1, Math.min(MAX_SQUADS, Math.ceil(cap / size)));
+}
+
 function squadCount(session) {
   const st = getState(session);
-  const cap = session.maxMembers || 60;
-  return Math.max(1, Math.min(MAX_SQUADS, Math.ceil(cap / st.squadSize)));
+  const max = maxSquadCount(session, st.squadSize);
+  const set = Number(st.squadCount);
+  return Number.isInteger(set) && set >= 1 && set <= max ? set : max;
+}
+
+function biggestSquad(st) {
+  return Math.max(0, ...Object.values(st.squads).map(n => (n || []).length));
+}
+
+function highestUsedSquad(st) {
+  return Math.max(0, ...Object.entries(st.squads).filter(([, n]) => n && n.length).map(([k]) => Number(k)));
 }
 
 function squadOf(st, username) {
@@ -77,6 +96,11 @@ function lobbyPayload(session) {
   return {
     squadSize: st.squadSize,
     squadCount: squadCount(session),
+    maxSquadCount: maxSquadCount(session, st.squadSize),
+    minSquadSize: MIN_SQUAD_SIZE,
+    maxSquadSize: MAX_SQUAD_SIZE,
+    cap: session.maxMembers || 60,
+    squadLimit: MAX_SQUADS,
     locked: st.locked,
     host: session.createdBy,
     squads: st.squads,
@@ -189,12 +213,33 @@ function registerEventLobbyHandlers(io, socket) {
     const { session, code } = g;
     if (!isHost(session)) return fail('Only the host can change the squad size');
     const size = Number(payload && payload.size);
-    if (!Number.isInteger(size) || size < MIN_SQUAD_SIZE || size > MAX_SQUAD_SIZE) return fail('Squad size must be 1 to 4');
+    if (!Number.isInteger(size) || size < MIN_SQUAD_SIZE || size > MAX_SQUAD_SIZE) return fail(`Squad size must be ${MIN_SQUAD_SIZE} to ${MAX_SQUAD_SIZE}`);
     const st = getState(session);
-    if (Object.values(st.squads).some(names => names && names.length > 0)) return fail('Clear the squads before changing the size');
+    const biggest = biggestSquad(st);
+    if (size < biggest) return fail(`A squad has ${biggest} players. Move some out first.`);
+    const newMax = maxSquadCount(session, size);
+    const used = highestUsedSquad(st);
+    if (used > newMax) return fail(`At ${size} per squad there's only room for ${newMax} squads, and Squad ${used} has players.`);
     st.squadSize = size;
+    if (Number.isInteger(st.squadCount) && st.squadCount > newMax) st.squadCount = newMax;
     saveSessionsToDisk();
     log('info', 'event_squad_size', { session: code, size });
+    broadcastLobby(io, code, session);
+  });
+
+  socket.on('event-squad-count', (payload) => {
+    const g = gate(); if (!g) return;
+    const { session, code } = g;
+    if (!isHost(session)) return fail('Only the host can change the number of squads');
+    const st = getState(session);
+    const max = maxSquadCount(session, st.squadSize);
+    const count = Number(payload && payload.count);
+    if (!Number.isInteger(count) || count < 1 || count > max) return fail(`Pick 1 to ${max} squads`);
+    const used = highestUsedSquad(st);
+    if (count < used) return fail(`Squad ${used} has players. Move them first.`);
+    st.squadCount = count;
+    saveSessionsToDisk();
+    log('info', 'event_squad_count', { session: code, count });
     broadcastLobby(io, code, session);
   });
 }
