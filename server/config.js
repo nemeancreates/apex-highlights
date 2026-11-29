@@ -138,17 +138,18 @@ const ANOMALY_REGISTER_BURST_WINDOW = 300000;   // 5 minutes
 // hasEventMode / eventMemberCap: event mode (big community lobbies, own window).
 // Checked server-side at session create; an event session uses eventMemberCap
 // as its player cap instead of memberCap. Normal sessions are unaffected.
+// Pro and up: 105, a full standard battle royale lobby.
 const TIERS = {
   t1: { label: 'Free',    canHost: true, memberCap: 2,  clipCap: 3600,   sessionsPerMonth: 6,   retentionDays: 1,  hasAiReel: false, aiReelMaxSec: 0,    reelPriority: 0, hasAutoCapture: false, hasAiReelPro: false, aiReelProMonthlyCap: 0, hasDownload: false, hasExport: false, canListPublic: false, hasEventMode: false, eventMemberCap: 0 },
   t2: { label: 'Creator', canHost: true, memberCap: 5,  clipCap: 36000,  sessionsPerMonth: 20,  retentionDays: 30,  hasAiReel: false, aiReelMaxSec: 0,    reelPriority: 0, hasAutoCapture: true, hasAiReelPro: false, aiReelProMonthlyCap: 0, hasDownload: true,  hasExport: true, canListPublic: true, hasEventMode: false, eventMemberCap: 0 },
   t3: { label: 'Squad',   canHost: true, memberCap: 11, clipCap: 79200,  sessionsPerMonth: 45,  retentionDays: 30, hasAiReel: true,  aiReelMaxSec: 900,  reelPriority: 0, hasAutoCapture: true, hasAiReelPro: false, aiReelProMonthlyCap: 0, hasDownload: true,  hasExport: true, canListPublic: true, hasEventMode: false, eventMemberCap: 0 },
-  t4: { label: 'Pro',     canHost: true, memberCap: 41, clipCap: 144000, sessionsPerMonth: 110, retentionDays: 60, hasAiReel: true,  aiReelMaxSec: 1800, reelPriority: 1, hasAutoCapture: true, hasAiReelPro: true,  aiReelProMonthlyCap: 100, hasDownload: true,  hasExport: true, canListPublic: true, hasEventMode: true, eventMemberCap: 65 },
+  t4: { label: 'Pro',     canHost: true, memberCap: 41, clipCap: 144000, sessionsPerMonth: 110, retentionDays: 60, hasAiReel: true,  aiReelMaxSec: 1800, reelPriority: 1, hasAutoCapture: true, hasAiReelPro: true,  aiReelProMonthlyCap: 100, hasDownload: true,  hasExport: true, canListPublic: true, hasEventMode: true, eventMemberCap: 105 },
   // Founder — $1,500 lifetime Kickstarter tier.
-  t5: { label: 'Founder', canHost: true, memberCap: 100, clipCap: 144000, sessionsPerMonth: 200, retentionDays: 60, hasAiReel: true,  aiReelMaxSec: 1800, reelPriority: 2, hasAutoCapture: true, hasAiReelPro: true,  aiReelProMonthlyCap: 100, hasDownload: true,  hasExport: true, canListPublic: true, hasEventMode: true, eventMemberCap: 100 },
+  t5: { label: 'Founder', canHost: true, memberCap: 100, clipCap: 144000, sessionsPerMonth: 200, retentionDays: 60, hasAiReel: true,  aiReelMaxSec: 1800, reelPriority: 2, hasAutoCapture: true, hasAiReelPro: true,  aiReelProMonthlyCap: 100, hasDownload: true,  hasExport: true, canListPublic: true, hasEventMode: true, eventMemberCap: 105 },
   // Testing — virtual tier served to every Free/Creator/Squad/Pro account while
   // TESTING_PHASE=1 (see TESTING below). Never stored on a user. Pro features,
   // test limits: 30 sessions a month, 15 hours of highlights a session, 100 players, 14 days kept.
-  t6: { label: 'Testing', canHost: true, memberCap: 100, clipCap: 54000, sessionsPerMonth: 30, retentionDays: 14, hasAiReel: true, aiReelMaxSec: 1800, reelPriority: 1, hasAutoCapture: true, hasAiReelPro: true, aiReelProMonthlyCap: 100, hasDownload: true, hasExport: true, canListPublic: true, hasEventMode: true, eventMemberCap: 100 }
+  t6: { label: 'Testing', canHost: true, memberCap: 100, clipCap: 54000, sessionsPerMonth: 30, retentionDays: 14, hasAiReel: true, aiReelMaxSec: 1800, reelPriority: 1, hasAutoCapture: true, hasAiReelPro: true, aiReelProMonthlyCap: 100, hasDownload: true, hasExport: true, canListPublic: true, hasEventMode: true, eventMemberCap: 105 }
 };
 
 // ================================
