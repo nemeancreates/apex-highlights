@@ -35,6 +35,7 @@ const { initPublicRoutes, startPublicCleanup } = require('./routes/public');
 const { initMomentRoutes, startMomentCleanup } = require('./routes/moments');
 const { initBillingWebhook, initBillingRoutes } = require('./routes/billing');
 const { initAccountRoutes } = require('./routes/account');
+const { initEventMatchRoutes } = require('./routes/event-matches');
 const { startMobileListingSync, mobileSecretOk } = require('./mobile');
 const growth = require('./growth');
 const { initDiscordInteractions } = require('./moderation/discord-actions');
@@ -149,6 +150,7 @@ initHiddenRoutes(app, io);
 initPublicRoutes(app);
 initMomentRoutes(app);
 initAccountRoutes(app);
+initEventMatchRoutes(app);                      // event mode: matches + moments
 initBillingRoutes(app);
 initCompositeRoutes(app);
 growth.initGrowthRoutes(app, { latestClient: () => config.LATEST_CLIENT_VERSION, secretOk: mobileSecretOk });

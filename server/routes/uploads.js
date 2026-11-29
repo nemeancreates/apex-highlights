@@ -20,6 +20,14 @@ const {
 } = require('../config');
 const { sessions, saveSessionsToDisk, forgetUpload, users, saveUsersToDisk, clipWeightForDuration } = require('../stores');
 const { eventInfoForUpload } = require('../sockets/event-highlights');
+
+// No R2 (only the staging test server runs like this): a clip is played
+// straight from this server's own /media folder, so the web player can show
+// it instead of "processing" forever. Live always has R2 and never uses it.
+const SITE_URL = (process.env.SITE_URL || 'https://peakabu.app').replace(/\/$/, '');
+function localMediaUrl(code, file) {
+  return SITE_URL + '/media/' + encodeURIComponent(code) + '/' + encodeURIComponent(file);
+}
 const { isSpacesEnabled, uploadToSpaces, deleteFromSpaces } = require('../spaces');
 const { enqueueThumbnail } = require('../media');
 const { requireAuth, requireTier } = require('../auth');
@@ -346,6 +354,7 @@ function initUploadRoutes(app, io) {
       };
 
       session.uploads.push(uploadRecord);
+      if (!isSpacesEnabled()) uploadRecord.videoUrl = localMediaUrl(code, videoFile.filename);   // staging only
       if (uploaderName === session.createdBy) {
         session.hostLastActivityAt = Date.now();
       }
@@ -640,6 +649,7 @@ function initUploadRoutes(app, io) {
 
       rec.videoFile = videoFile.filename;
       rec.fileSize = videoFile.size;
+      if (!isSpacesEnabled()) rec.videoUrl = localMediaUrl(code, videoFile.filename);   // staging only
       if (session.createdBy === uploaderName) session.hostLastActivityAt = Date.now();
       saveSessionsToDisk();
 

@@ -6654,7 +6654,7 @@ function createWindow() {
   });
 
   // ---- Event mode: event-window.html <-> the main window's session socket ----
-  const EVENT_ACTIONS = new Set(['event-lobby-state', 'event-squad-pick', 'event-squad-move', 'event-lobby-lock', 'event-squad-size', 'event-squad-count']);
+  const EVENT_ACTIONS = new Set(['event-lobby-state', 'event-squad-pick', 'event-squad-move', 'event-lobby-lock', 'event-squad-size', 'event-squad-count', 'event-match-start', 'event-match-end']);
   // Main window: joined an event session (open: true opens the lobby).
   ipcMain.on('event-session', (event, info) => {
     if (!mainWindow || event.sender !== mainWindow.webContents || !info || !info.code) return;
@@ -6678,6 +6678,30 @@ function createWindow() {
       mainWindow.webContents.send('event-action', { type: action.type, payload: action.payload || {} });
     }
   });
+  // Event window's Matches tab: the session's matches + moments, fetched
+  // here with the signed-in token (members-only sessions need it).
+  ipcMain.handle('event-matches', async (event) => {
+    if (!eventWindow || eventWindow.isDestroyed() || event.sender !== eventWindow.webContents) return { error: 'Not allowed' };
+    if (!eventInfo || !eventInfo.code) return { error: 'Not in an event session' };
+    try {
+      const res = await fetch(SERVER_CFG.SERVER + '/sessions/' + encodeURIComponent(eventInfo.code) + '/event-matches', {
+        headers: authToken ? { Authorization: 'Bearer ' + authToken } : {}
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) return { error: data.error || ('Server said ' + res.status) };
+      return data;
+    } catch (e) {
+      return { error: 'Could not reach the server' };
+    }
+  });
+  // Matches tab "Open web player": the session's player in its own window,
+  // signed in as this user (members-only sessions need that).
+  ipcMain.on('event-open-player', (event) => {
+    if (!eventWindow || eventWindow.isDestroyed() || event.sender !== eventWindow.webContents || !eventInfo) return;
+    closeDockedPlayer();
+    openWindowedPlayer(eventInfo.code, authToken, eventInfo.username);
+  });
+
   // Left the session (or it ended): close the lobby without asking.
   ipcMain.on('event-session-ended', () => {
     eventInfo = null;

@@ -27,6 +27,10 @@
 //   event-lobby-lock  {locked}  host only
 //   event-squad-size  {size}    host only
 //   event-squad-count {count}   host only
+//   event-match-start           host only: a match starts now (ends any running one)
+//   event-match-end             host only: the running match ends now
+// Matches are kept in eventState.matches ({ n, startedAt, endedAt }); the
+// moments in them are built by event-matches.js.
 // Server -> clients: event-squads-update (full state, to the whole session)
 // ================================
 const { log } = require('../logger');
@@ -90,10 +94,18 @@ function removeEverywhere(st, username) {
   }
 }
 
+function currentMatch(st) {
+  const list = Array.isArray(st.matches) ? st.matches : [];
+  const last = list[list.length - 1];
+  return last ? { n: last.n, startedAt: last.startedAt, endedAt: last.endedAt || null } : null;
+}
+
 // What every client gets: squads, who's online, who hosts, the limits.
 function lobbyPayload(session) {
   const st = getState(session);
   return {
+    match: currentMatch(st),
+    matchCount: Array.isArray(st.matches) ? st.matches.length : 0,
     squadSize: st.squadSize,
     squadCount: squadCount(session),
     maxSquadCount: maxSquadCount(session, st.squadSize),
@@ -235,6 +247,35 @@ function registerEventLobbyHandlers(io, socket) {
     if (Number.isInteger(st.squadCount) && st.squadCount > newMax) st.squadCount = newMax;
     saveSessionsToDisk();
     log('info', 'event_squad_size', { session: code, size });
+    broadcastLobby(io, code, session);
+  });
+
+  socket.on('event-match-start', () => {
+    const g = gate(); if (!g) return;
+    const { session, code } = g;
+    if (!isHost(session)) return fail('Only the host can start a match');
+    const st = getState(session);
+    st.matches = Array.isArray(st.matches) ? st.matches : [];
+    const now = Date.now();
+    const running = st.matches[st.matches.length - 1];
+    if (running && !running.endedAt) running.endedAt = now;   // starting a new one ends the old one
+    if (st.matches.length >= 200) return fail('Too many matches in one session. Start a new session.');
+    st.matches.push({ n: st.matches.length + 1, startedAt: now, endedAt: null });
+    saveSessionsToDisk();
+    log('info', 'event_match_start', { session: code, n: st.matches.length });
+    broadcastLobby(io, code, session);
+  });
+
+  socket.on('event-match-end', () => {
+    const g = gate(); if (!g) return;
+    const { session, code } = g;
+    if (!isHost(session)) return fail('Only the host can end a match');
+    const st = getState(session);
+    const running = Array.isArray(st.matches) ? st.matches[st.matches.length - 1] : null;
+    if (!running || running.endedAt) return fail('No match is running');
+    running.endedAt = Date.now();
+    saveSessionsToDisk();
+    log('info', 'event_match_end', { session: code, n: running.n, ms: running.endedAt - running.startedAt });
     broadcastLobby(io, code, session);
   });
 

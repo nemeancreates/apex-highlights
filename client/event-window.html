@@ -95,6 +95,38 @@
   .hint { font-size: 12px; color: #8aa595; }
   .empty-note { font-size: 12px; color: #8aa595; }
 
+  /* ---- match controls + live pill ---- */
+  .matchrow { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding-top: 2px; border-top: 1px solid #4a4020; padding-top: 10px; }
+  .btn.gold { color: #1a1405; background: #e0c66a; border-color: #e0c66a; font-weight: 600; }
+  .btn.gold:hover { background: #f0dc95; }
+  .btn.stop { color: #ffd0c8; background: #3a1d1a; border-color: #a0483a; font-weight: 600; }
+  .btn.stop:hover { background: #55261f; }
+  .live { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; color: #ffd0c8; background: #3a1d1a; border: 1px solid #a0483a; border-radius: 999px; padding: 2px 10px; }
+  .live::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: #ff5a4a; animation: blink 1.2s infinite; }
+  .live.idle { color: #8aa595; background: #0f2318; border-color: #2a4636; }
+  .live.idle::before { background: #5f7a6b; animation: none; }
+  @keyframes blink { 50% { opacity: .3; } }
+
+  /* ---- matches tab ---- */
+  .mt-bar { display: flex; align-items: center; gap: 10px; }
+  .match { border: 1px solid #24402e; border-radius: 12px; background: #0c1c14; overflow: hidden; }
+  .match-head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 10px 14px; background: #0f2318; border-bottom: 1px solid #1e3527; }
+  .match-head .name { font-size: 15px; font-weight: 600; color: #e8f5ec; }
+  .match-head .meta { font-size: 12px; color: #8aa595; }
+  .tag { font-size: 10px; font-weight: 600; letter-spacing: .3px; border-radius: 4px; padding: 1px 6px; color: #04140d; background: #8aa595; }
+  .tag.host { background: #e0c66a; }
+  .tag.run { background: #ff5a4a; color: #fff; }
+  .moment { display: grid; grid-template-columns: 70px 1fr auto; gap: 4px 12px; padding: 8px 14px; border-bottom: 1px solid #142a1d; align-items: start; }
+  .moment:last-child { border-bottom: none; }
+  .moment .t { font-family: Consolas, monospace; font-size: 13px; color: #39d3a0; padding-top: 1px; }
+  .moment .what { font-size: 13px; color: #e8f5ec; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+  .moment .what .src { font-size: 11px; color: #8aa595; }
+  .moment .povs { grid-column: 2 / 4; display: flex; flex-wrap: wrap; gap: 4px; }
+  .pv { font-size: 11px; color: #e8f5ec; background: #14291d; border: 1px solid var(--c, #2a4636); border-radius: 5px; padding: 1px 6px; }
+  .pv.wait { color: #d8a838; border-style: dashed; }
+  .moment .missing { grid-column: 2 / 4; font-size: 11px; color: #8aa595; }
+  .moment .count { font-size: 12px; color: #8aa595; }
+
   /* ---- placeholder tabs ---- */
   .soon-box { border: 1px dashed #2a4636; border-radius: 12px; padding: 28px 24px; text-align: center; color: #8aa595; }
   .soon-box h3 { margin: 0 0 6px; font-size: 16px; color: #e8f5ec; font-weight: 600; }
@@ -110,13 +142,14 @@
   <header>
     <div class="title">🏟 Event <span class="badge" id="roleBadge"></span></div>
     <span class="code" id="codeEl" title="Click to copy the session code">------</span>
+    <span class="live idle" id="livePill">No match running</span>
     <span class="spacer"></span>
     <button class="btn primary" id="inviteBtn" title="Copy the invite link — paste it in Discord">🔗 Copy invite link</button>
   </header>
 
   <nav class="tabs" id="tabs">
     <button class="tab on" data-tab="lobby">Lobby</button>
-    <button class="tab" data-tab="matches">Matches<span class="soon">soon</span></button>
+    <button class="tab" data-tab="matches">Matches</button>
     <button class="tab" data-tab="playback">Playback<span class="soon">soon</span></button>
     <button class="tab host-tab" data-tab="setup" id="setupTab" style="display:none;">Setup<span class="soon">soon</span></button>
   </nav>
@@ -149,6 +182,11 @@
           </button>
         </div>
       </div>
+      <div class="matchrow">
+        <button class="btn gold" id="matchStartBtn">▶ Start match</button>
+        <button class="btn stop" id="matchEndBtn" style="display:none;">■ End match</button>
+        <span class="hosthint" id="matchHint">Press Start match when the game drops in, and End match when it's over. Clips are grouped into matches from this.</span>
+      </div>
       <div class="hosthint" id="hostHint"></div>
     </div>
 
@@ -165,11 +203,14 @@
 
   <!-- MATCHES (step 4) -->
   <section class="pane" id="pane-matches">
-    <div class="soon-box">
-      <h3>Match maps</h3>
-      <p>Each match shows up here when it ends: the map with every squad, the fights, and the clips from each area.</p>
-      <p>Not built yet. Comes after highlights are saved per squad.</p>
+    <div class="mt-bar">
+      <span class="hint" id="mtStatus">Loading…</span>
+      <span class="spacer"></span>
+      <button class="btn" id="mtPlayerBtn">🌐 Open web player</button>
+      <button class="btn" id="mtRefreshBtn">↻ Refresh</button>
     </div>
+    <div id="mtList" style="display:flex;flex-direction:column;gap:12px;"></div>
+    <div class="hint">Moments are saves that happened at the same time, so two squads' views of one fight show up together. The map for each match comes in a later test build.</div>
   </section>
 
   <!-- PLAYBACK (step 5) -->
@@ -348,6 +389,7 @@
     const locked = !!lobby.locked;
     const size = lobby.squadSize;
 
+    renderMatch();
     $('roleBadge').textContent = host ? 'HOST' : 'PLAYER';
     $('roleBadge').className = 'badge' + (host ? ' host' : '');
     $('setupTab').style.display = host ? '' : 'none';
@@ -424,6 +466,85 @@
       ? 'Closing this window doesn\'t end the event. Everyone stays in, and you can reopen it from the Squad Session panel.'
       : 'Click a squad to join it. Closing this window doesn\'t take you out of the event.';
   }
+
+  // ---- match controls + live pill ----
+  function fmtClock(ms) {
+    const s = Math.max(0, Math.floor(ms / 1000));
+    const m = Math.floor(s / 60), r = s % 60;
+    return m + ':' + String(r).padStart(2, '0');
+  }
+  function renderMatch() {
+    if (!lobby) return;
+    const m = lobby.match;
+    const running = !!(m && !m.endedAt);
+    const pill = $('livePill');
+    pill.className = 'live' + (running ? '' : ' idle');
+    pill.textContent = running ? 'Match live ' + fmtClock(Date.now() - m.startedAt) : (lobby.matchCount ? 'Between matches' : 'No match running');
+    if (isHost()) {
+      $('matchStartBtn').textContent = running ? '▶ Start next match' : (lobby.matchCount ? '▶ Start next match' : '▶ Start match');
+      $('matchStartBtn').title = running ? 'Ends the current match and starts a new one' : '';
+      $('matchEndBtn').style.display = running ? '' : 'none';
+    }
+  }
+  setInterval(renderMatch, 1000);
+  $('matchStartBtn').addEventListener('click', () => send('event-match-start'));
+  $('matchEndBtn').addEventListener('click', () => send('event-match-end'));
+
+  // ---- matches tab ----
+  const fmtTime = (ms) => new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' });
+  async function loadMatches() {
+    $('mtStatus').textContent = 'Loading…';
+    const data = await ipcRenderer.invoke('event-matches');
+    const list = $('mtList');
+    list.textContent = '';
+    if (!data || data.error) { $('mtStatus').textContent = (data && data.error) || 'Could not load matches'; return; }
+    const matches = (data.matches || []).slice().reverse();   // newest first
+    $('mtStatus').textContent = matches.length
+      ? matches.length + (matches.length === 1 ? ' match' : ' matches') + ' · updated ' + fmtTime(data.generatedAt)
+      : 'No highlights saved yet. Matches show up here as squads save clips.';
+    for (const m of matches) {
+      const box = el('div', 'match');
+      const head = el('div', 'match-head');
+      head.appendChild(el('span', 'name', m.label));
+      if (m.running) head.appendChild(el('span', 'tag run', 'LIVE'));
+      head.appendChild(el('span', 'tag' + (m.source === 'host' ? ' host' : ''), m.source === 'host' ? 'Host marked' : 'Auto (by gaps)'));
+      head.appendChild(el('span', 'meta', fmtTime(m.startedAt) + (m.endedAt ? ' – ' + fmtTime(m.endedAt) : ' – now')
+        + ' · ' + m.momentCount + (m.momentCount === 1 ? ' moment' : ' moments') + ' · ' + m.povCount + ' POVs'
+        + (m.squads.length ? ' · Squads ' + m.squads.join(', ') : '')));
+      box.appendChild(head);
+      if (!m.moments.length) box.appendChild(el('div', 'moment', '')).appendChild(el('span', 'missing', 'No clips in this match yet.'));
+      for (const mo of m.moments) {
+        const row = el('div', 'moment');
+        row.appendChild(el('span', 't', fmtTime(mo.start).replace(/\s?[AP]M$/i, '')));
+        const what = el('span', 'what');
+        if (mo.squads.length) {
+          mo.squads.forEach((n) => {
+            const d = el('span', 'dot'); d.style.background = colorFor(n); what.appendChild(d);
+          });
+          what.appendChild(document.createTextNode(mo.squads.length > 1 ? 'Squads ' + mo.squads.join(' & ') : 'Squad ' + mo.squads[0]));
+        }
+        if (mo.soloPlayers.length) what.appendChild(document.createTextNode((mo.squads.length ? ' + ' : '') + mo.soloPlayers.join(', ')));
+        what.appendChild(el('span', 'src', mo.source === 'auto' ? '· auto-capture' : mo.source === 'mixed' ? '· button + auto' : '· button'));
+        row.appendChild(what);
+        row.appendChild(el('span', 'count', mo.povs.length + (mo.povs.length === 1 ? ' POV' : ' POVs') + ' · ' + Math.round((mo.end - mo.start) / 1000) + 's'));
+        const povs = el('div', 'povs');
+        mo.povs.forEach((p) => {
+          const pv = el('span', 'pv' + (p.ready ? '' : ' wait'), p.username);
+          if (p.squad) pv.style.setProperty('--c', colorFor(p.squad));
+          if (!p.ready) pv.title = 'Still uploading';
+          povs.appendChild(pv);
+        });
+        row.appendChild(povs);
+        const gone = mo.notShown.filter((x) => x.reason !== 'still uploading');
+        if (gone.length) row.appendChild(el('span', 'missing', 'Not shown: ' + gone.map((x) => x.username + ' (' + x.reason + ')').join(', ')));
+        box.appendChild(row);
+      }
+      list.appendChild(box);
+    }
+  }
+  $('mtRefreshBtn').addEventListener('click', loadMatches);
+  $('mtPlayerBtn').addEventListener('click', () => ipcRenderer.send('event-open-player'));
+  document.querySelector('.tab[data-tab="matches"]').addEventListener('click', loadMatches);
 
   // ---- wiring ----
   $('leaveSquadBtn').addEventListener('click', () => send('event-squad-pick', { squad: null }));

@@ -6600,7 +6600,7 @@
 
       // Event lobby actions from the event window, passed on to the server.
       // main.js already filters them; this checks again before emitting.
-      var EVENT_ACTIONS = ['event-lobby-state', 'event-squad-pick', 'event-squad-move', 'event-lobby-lock', 'event-squad-size', 'event-squad-count'];
+      var EVENT_ACTIONS = ['event-lobby-state', 'event-squad-pick', 'event-squad-move', 'event-lobby-lock', 'event-squad-size', 'event-squad-count', 'event-match-start', 'event-match-end'];
       ipcRenderer.on('event-action', function(ev, a) {
         if (!a || EVENT_ACTIONS.indexOf(a.type) === -1) return;
         if (window.socket && window.isEventSession) window.socket.emit(a.type, a.payload || {});
