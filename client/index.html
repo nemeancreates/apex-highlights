@@ -1290,6 +1290,8 @@
             </div>
             <div class="divider" id="rejoinDivider" style="display:none;">— or start fresh —</div>
             <button class="btn-save" onclick="createSession()">Create New Session</button>
+            <button class="btn-secondary" id="createEventSessionBtn" onclick="createEventSession()" style="display:none;margin-top:6px;"
+                    title="Big community lobbies: players sort into squads in an event lobby window">🏟 Start Event Session · Pro</button>
             <div class="divider">— or join a friend —</div>
             <label>Session Code</label>
             <div style="position:relative;">
@@ -1324,6 +1326,7 @@
             <div class="uc-label" style="margin-top:13px;">Squad</div>
             <div class="member-list" id="memberList"></div>
             <div class="usage-track-wrap" id="usageTrackWrap" style="display:none;"></div>
+            <button class="btn-secondary" id="openEventLobbyBtn" onclick="ipcRenderer.send('open-event-window')" style="display:none;margin-bottom:6px;">🏟 Event Lobby</button>
             <button class="btn-secondary" id="migrateBtn" onclick="migrateSession()" style="display:none;margin-bottom:6px;">↺ Start New Session for Squad</button>
             <button class="btn-leave" onclick="confirmLeaveSession()">
               <span class="btn-leave-usage" id="leaveUsageLabel"></span>
@@ -5014,6 +5017,23 @@
         .catch(function() { alert('Could not reach server'); });
       };
 
+      // Event session (Pro and up; the server checks the tier). Same as
+      // createSession plus mode 'event' — joining it opens the event lobby.
+      window.createEventSession = function() {
+        fetch(PEAKABU_SERVER + '/sessions', {
+          method: 'POST',
+          headers: { 'Content-Type':'application/json', 'Authorization':'Bearer '+window.authToken },
+          body: JSON.stringify({ visibility: 'members', mode: 'event' })
+        })
+        .then(function(res){return res.json();})
+        .then(function(data) {
+          if (data.error) { alert('Error: '+data.error); return; }
+          window.isSessionHost = true;
+          connectToSession(data.sessionCode, window.authUsername);
+        })
+        .catch(function() { alert('Could not reach server'); });
+      };
+
       // Inline error under the join-code input, used instead of alert().
       // Electron's alert() is a blocking native dialog, and dismissing one
       // sometimes leaves the previously-focused input unable to receive
@@ -5099,6 +5119,16 @@
             startBufferCapacityReports();
           }
           ipcRenderer.send('session-connected', { code: data.code, username: username });
+          // Event sessions open the event lobby window (event mode step 1).
+          // A reconnect re-sends the state but doesn't pop the window again.
+          window.isEventSession = data.mode === 'event';
+          var evBtn = document.getElementById('openEventLobbyBtn');
+          if (evBtn) evBtn.style.display = window.isEventSession ? '' : 'none';
+          if (window.isEventSession) {
+            var firstTime = window._eventLobbyOpenedFor !== data.code;
+            window._eventLobbyOpenedFor = data.code;
+            ipcRenderer.send('event-session', { code: data.code, username: window.authUsername, isHost: window.isSessionHost, lobby: data.event || null, open: firstTime });
+          }
           addSessionToHistory(data.code, window.isSessionHost ? 'host' : 'member', data.expiresAt);
           updateClipCounter(data.clipsUsed, data.maxClips);
 
@@ -5125,6 +5155,11 @@
               document.getElementById('beginRecordingModal').classList.add('show');
             }
           }
+        });
+
+        // Event lobby updates go straight to the event window.
+        window.socket.on('event-squads-update', function(p) {
+          if (window.isEventSession) ipcRenderer.send('event-lobby-push', p);
         });
 
         window.socket.on('session-title-changed', function(d) {
@@ -5353,6 +5388,7 @@
         window.socket.on('error-message', function(d) {
         var msg = (d && d.message) || 'Unknown error';
          if (!FATAL_SESSION_ERRORS.test(msg)) {
+            if (window.isEventSession) ipcRenderer.send('event-lobby-error', msg);
             hudLog('activity', '⏳ ' + msg, 'info');
            return;
          }
@@ -5397,6 +5433,11 @@
         resetSessionUploads();
         updateSquadPending();
         ipcRenderer.send('session-disconnected');
+        if (window.isEventSession) ipcRenderer.send('event-session-ended');
+        window.isEventSession = false;
+        window._eventLobbyOpenedFor = null;
+        var evBtn = document.getElementById('openEventLobbyBtn');
+        if (evBtn) evBtn.style.display = 'none';
       };
 
       // Backend still tracks everything in raw seconds (clipWeight) — this
@@ -6520,6 +6561,14 @@
 
       ipcRenderer.on('deep-link-join', function(ev, link) { handleDeepLink(link); });
 
+      // Event lobby actions from the event window, passed on to the server.
+      // main.js already filters them; this checks again before emitting.
+      var EVENT_ACTIONS = ['event-lobby-state', 'event-squad-pick', 'event-squad-move', 'event-lobby-lock', 'event-squad-size'];
+      ipcRenderer.on('event-action', function(ev, a) {
+        if (!a || EVENT_ACTIONS.indexOf(a.type) === -1) return;
+        if (window.socket && window.isEventSession) window.socket.emit(a.type, a.payload || {});
+      });
+
       // The hotkeys no longer take the key from other apps (main.js key
       // watcher), so a press while THIS window has focus also reaches us as
       // a normal keystroke. Ignore it while a hotkey is being set, and — for
@@ -7282,8 +7331,14 @@
         });
       };
 
+      // Tiers that can host event sessions. UI only — mirrors hasEventMode in
+      // server/config.js, and the server refuses anyone else anyway.
+      var EVENT_TIERS = ['t4', 't5', 't6'];
+
       function updateTierBadge(tier, tierExpiresAt) {
         window.currentTier = tier || 't1';
+        var evCreate = document.getElementById('createEventSessionBtn');
+        if (evCreate) evCreate.style.display = EVENT_TIERS.indexOf(window.currentTier) !== -1 ? '' : 'none';
         var badge = document.getElementById('tierBadge');
         if (badge) {
          badge.className = 'tier-badge ' + window.currentTier;

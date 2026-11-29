@@ -334,6 +334,11 @@ let playerView = null;
 let playerWindow = null;
 let playerWindowedMode = false;
 let aiReelWindow = null;
+// Event mode: the event lobby window (event-window.html) and what it shows.
+let eventWindow = null;
+let eventInfo = null;               // { code, username, isHost, lobby } while in an event session
+let eventWindowAllowClose = false;  // our own confirmed close: don't ask again
+let eventHostCloseConfirmed = false; // host already said yes to closing the main window
 let playerDockedWidth = 0;       // px reserved from the right edge (view + gutter); 0 = not yet computed
 const PLAYER_GUTTER = 6;         // width of the visible drag handle, carved out of the reserved zone
 const MIN_PLAYER_VIEW = 360;     // floor for the visible player area
@@ -572,6 +577,68 @@ function openAiReelWindow(params) {
   if (!app.isPackaged) aiReelWindow.webContents.openDevTools({ mode: 'detach' });
   aiReelWindow.on('closed', () => { aiReelWindow = null; });
   console.log('AI Reel window opened');
+}
+
+// ================================
+// EVENT WINDOW — event mode's own window (step 1: the sorting lobby).
+// It has no socket of its own: the main window's renderer holds the
+// session socket, and main relays between the two (the 'event-*' IPC in
+// app.whenReady). Event sessions hold everyone in them, so closing this
+// window never leaves the session; hosts still get an "are you sure".
+// ================================
+function askCloseEventHost(win) {
+  const choice = dialog.showMessageBoxSync(win, {
+    type: 'question',
+    buttons: ['Close anyway', 'Keep it open'],
+    defaultId: 1,
+    cancelId: 1,
+    title: 'You\'re hosting an event',
+    message: 'Are you sure you want to close this?',
+    detail: 'Everyone stays in the event session and keeps their squad. You can reopen the event lobby from the Squad Session panel.'
+  });
+  return choice === 0;
+}
+
+function openEventWindow() {
+  if (!eventInfo) return;
+  if (eventWindow && !eventWindow.isDestroyed()) {
+    eventWindow.show();
+    eventWindow.focus();
+    eventWindow.webContents.send('event-init', eventInfo);
+    return;
+  }
+  eventWindowAllowClose = false;
+  eventWindow = new BrowserWindow({
+    icon: APP_ICON,
+    width: 1100, height: 760,
+    minWidth: 640, minHeight: 480,
+    title: 'Peakabu — Event lobby',
+    backgroundColor: '#0a1611',
+    webPreferences: { nodeIntegration: true, contextIsolation: false }
+  });
+  eventWindow.setMenuBarVisibility(false);
+  eventWindow.loadFile('event-window.html');
+  eventWindow.webContents.on('did-finish-load', () => {
+    if (eventWindow && !eventWindow.isDestroyed() && eventInfo) eventWindow.webContents.send('event-init', eventInfo);
+  });
+  eventWindow.on('close', (e) => {
+    if (eventWindowAllowClose || !eventInfo || !eventInfo.isHost) return;
+    e.preventDefault();
+    if (askCloseEventHost(eventWindow)) {
+      eventWindowAllowClose = true;
+      eventWindow.close();
+    }
+  });
+  eventWindow.on('closed', () => { eventWindow = null; });
+  console.log('Event window opened');
+}
+
+// Closes without asking (leaving the session, or the main window closing).
+function closeEventWindow() {
+  if (eventWindow && !eventWindow.isDestroyed()) {
+    eventWindowAllowClose = true;
+    eventWindow.close();
+  }
 }
 
 // Shared resolution key <-> dimensions map (used for saving AND applying)
@@ -5747,6 +5814,15 @@ function createWindow() {
   mainWindow.on('show', () => setTimeout(() => layoutPlayerView(), 50));
   mainWindow.on('close', (event) => {
     if (allowWindowClose) return;
+    // Hosting an event session: ask first. Everyone stays in the session.
+    if (eventInfo && eventInfo.isHost && !eventHostCloseConfirmed) {
+      event.preventDefault();
+      if (askCloseEventHost(mainWindow)) {
+        eventHostCloseConfirmed = true;
+        mainWindow.close();
+      }
+      return;
+    }
     if (pendingUploads.size === 0) {
       // Nothing of our own pending. A host with squadmates still uploading
       // gets a heads-up (closing can't hurt their uploads).
@@ -5777,7 +5853,7 @@ function createWindow() {
     console.log(`Close deferred — ${pendingUploads.size} upload(s) still in flight`);
     startQuitWait();
   });
-  mainWindow.on('closed', () => { closeAnyPlayer(); });
+  mainWindow.on('closed', () => { closeAnyPlayer(); closeEventWindow(); });
 
   mainWindow.loadFile('index.html');
   if (!app.isPackaged) mainWindow.webContents.openDevTools();
@@ -6572,6 +6648,38 @@ function createWindow() {
   ipcMain.handle('get-join-link', (event, code) => {
     const clean = String(code || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
     return clean.length >= 4 ? `${SERVER_CFG.SERVER}/join/${clean}` : null;
+  });
+
+  // ---- Event mode: event-window.html <-> the main window's session socket ----
+  const EVENT_ACTIONS = new Set(['event-lobby-state', 'event-squad-pick', 'event-squad-move', 'event-lobby-lock', 'event-squad-size']);
+  // Main window: joined an event session (open: true opens the lobby).
+  ipcMain.on('event-session', (event, info) => {
+    if (!mainWindow || event.sender !== mainWindow.webContents || !info || !info.code) return;
+    eventInfo = { code: String(info.code), username: String(info.username || ''), isHost: !!info.isHost, lobby: info.lobby || null };
+    if (info.open) openEventWindow();
+  });
+  ipcMain.on('open-event-window', () => openEventWindow());
+  // Main window -> event window: new squads state / an error to show.
+  ipcMain.on('event-lobby-push', (event, payload) => {
+    if (eventInfo) eventInfo.lobby = payload;
+    if (eventWindow && !eventWindow.isDestroyed()) eventWindow.webContents.send('event-lobby-update', payload);
+  });
+  ipcMain.on('event-lobby-error', (event, msg) => {
+    if (eventWindow && !eventWindow.isDestroyed()) eventWindow.webContents.send('event-lobby-error', String(msg || ''));
+  });
+  // Event window -> main window -> server. Only the known lobby actions.
+  ipcMain.on('event-action', (event, action) => {
+    if (!eventWindow || eventWindow.isDestroyed() || event.sender !== eventWindow.webContents) return;
+    if (!action || !EVENT_ACTIONS.has(action.type)) return;
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('event-action', { type: action.type, payload: action.payload || {} });
+    }
+  });
+  // Left the session (or it ended): close the lobby without asking.
+  ipcMain.on('event-session-ended', () => {
+    eventInfo = null;
+    eventHostCloseConfirmed = false;
+    closeEventWindow();
   });
 
   // index.html normally require()s server-config.js itself; this is its fallback.

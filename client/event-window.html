@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:;">
+<title>Peakabu — Event lobby</title>
+<!--
+  EVENT WINDOW — event mode step 1: the sorting lobby.
+  Opened by main.js (openEventWindow) when the user is in an event session.
+  This window has no socket of its own: the main window holds the session's
+  socket. Actions go event window -> main (ipc 'event-action') -> main
+  window -> server; updates come back the same way ('event-lobby-update').
+  The server checks everything (sockets/event-lobby.js); this page only asks.
+  Usernames are always put on the page with textContent, never innerHTML.
+-->
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #0a1611; color: #c8d6cd; font-family: 'Segoe UI', Arial, sans-serif; font-size: 14px; line-height: 1.45; }
+  button { font-family: inherit; cursor: pointer; }
+  .wrap { padding: 18px 20px 24px; display: flex; flex-direction: column; gap: 14px; min-height: 100vh; }
+  header { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+  .title { font-size: 18px; font-weight: 600; color: #e8f5ec; display: flex; align-items: center; gap: 8px; }
+  .badge { font-size: 11px; font-weight: 600; letter-spacing: .4px; color: #04140d; background: #39d3a0; border-radius: 4px; padding: 1px 6px; }
+  .badge.host { background: #e0c66a; }
+  .code { font-family: Consolas, monospace; font-size: 15px; letter-spacing: 3px; color: #39d3a0; background: #0f2318; border: 1px solid #1e3527; border-radius: 6px; padding: 3px 10px; cursor: pointer; }
+  .spacer { flex: 1; }
+  .btn { padding: 7px 14px; font-size: 13px; color: #8fbfa3; background: #14291d; border: 1px solid #2a4636; border-radius: 8px; }
+  .btn:hover { border-color: #39d3a0; color: #e8f5ec; }
+  .btn.primary { color: #04140d; background: #1d9e75; border-color: #1d9e75; }
+  .btn.primary:hover { background: #39d3a0; }
+  .btn:disabled { opacity: .45; cursor: default; }
+  .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; background: #0f2318; border: 1px solid #1e3527; border-radius: 10px; padding: 10px 14px; }
+  .bar .label { font-size: 12px; color: #8aa595; }
+  .you { font-size: 15px; color: #e8f5ec; }
+  .you strong { color: #39d3a0; }
+  .seg { display: inline-flex; border: 1px solid #2a4636; border-radius: 8px; overflow: hidden; }
+  .seg button { padding: 5px 11px; font-size: 13px; color: #8fbfa3; background: #14291d; border: none; border-right: 1px solid #2a4636; }
+  .seg button:last-child { border-right: none; }
+  .seg button.on { color: #04140d; background: #39d3a0; }
+  .seg button:disabled { opacity: .45; cursor: default; }
+  .lock { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: #c8d6cd; }
+  .lock input { accent-color: #39d3a0; width: 16px; height: 16px; }
+  .locked-note { font-size: 12px; color: #e0c66a; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 10px; }
+  .card { background: #0c1c14; border: 1px solid #24402e; border-radius: 10px; padding: 9px 10px; display: flex; flex-direction: column; gap: 6px; min-height: 92px; }
+  .card.pickable { cursor: pointer; }
+  .card.pickable:hover { border-color: #39d3a0; }
+  .card.mine { border-color: #39d3a0; box-shadow: 0 0 0 1px #39d3a0 inset; }
+  .card.full { opacity: .8; }
+  .card.over { border-color: #39d3a0; background: rgba(57,211,160,.08); }
+  .card.nosquad { border-style: dashed; border-color: #7a5e1f; }
+  .card-head { display: flex; align-items: center; gap: 7px; font-size: 13px; color: #e8f5ec; }
+  .card-head .count { margin-left: auto; font-size: 12px; color: #8aa595; }
+  .dot { flex: 0 0 auto; width: 13px; height: 13px; border-radius: 50%; border: 2px solid #0b0b0b; }
+  .chip { font-size: 12px; color: #e8f5ec; background: #14291d; border: 1px solid #2a4636; border-radius: 6px; padding: 3px 8px; display: flex; align-items: center; gap: 6px; }
+  .chip.off { color: #8aa595; border-style: dashed; }
+  .chip.off::after { content: 'away'; margin-left: auto; font-size: 10px; color: #8aa595; }
+  .chip.me { border-color: #39d3a0; }
+  .chip[draggable="true"] { cursor: grab; }
+  .chip.dragging { opacity: .4; }
+  .slot { height: 24px; border: 1px dashed #24402e; border-radius: 6px; }
+  .hint { font-size: 12px; color: #8aa595; }
+  .empty-note { font-size: 12px; color: #8aa595; }
+  #toast { position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%); background: #3a1d1a; color: #f0b8b0; border: 1px solid #7a3a30; border-radius: 8px; padding: 8px 14px; font-size: 13px; display: none; max-width: 80%; }
+  #toast.ok { background: #12251a; color: #b9f0d8; border-color: #39d3a0; }
+  #waiting { color: #8aa595; padding: 40px 0; text-align: center; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="title">🏟 Event lobby <span class="badge" id="roleBadge"></span></div>
+    <span class="code" id="codeEl" title="Click to copy the session code">------</span>
+    <span class="spacer"></span>
+    <button class="btn primary" id="inviteBtn" title="Copy the invite link — paste it in Discord">🔗 Copy invite link</button>
+  </header>
+
+  <div class="bar" id="youBar">
+    <span class="you" id="youText"></span>
+    <span class="spacer"></span>
+    <button class="btn" id="leaveSquadBtn" style="display:none;">Leave squad</button>
+  </div>
+
+  <div class="bar" id="hostBar" style="display:none;">
+    <span class="label">Players per squad</span>
+    <span class="seg" id="sizeSeg"></span>
+    <span class="label" id="sizeNote"></span>
+    <span class="spacer"></span>
+    <label class="lock"><input type="checkbox" id="lockBox"> Lock teams</label>
+  </div>
+
+  <div id="waiting">Connecting to the event…</div>
+  <div class="grid" id="grid" style="display:none;"></div>
+  <div class="hint" id="footHint"></div>
+</div>
+<div id="toast"></div>
+
+<script>
+  const { ipcRenderer } = require('electron');
+
+  // Bright, easy-to-tell-apart squad colors (same first 8 as the map design).
+  const SQUAD_COLORS = ['#FF3B3B', '#FF8A00', '#FFE600', '#7CFF00', '#00E676', '#00E5FF', '#2F7BFF', '#B54DFF',
+    '#FF4FD8', '#FF7A7A', '#FFC247', '#C6FF3F', '#3FFFC2', '#5CC8FF', '#8A8CFF', '#E07BFF',
+    '#FFA3C7', '#FFD9A0', '#B8FFB0', '#A0F4FF', '#E8E8E8', '#FFB3FF', '#B3FFE0', '#FFE0B3'];
+  const colorFor = (n) => SQUAD_COLORS[(n - 1) % SQUAD_COLORS.length];
+
+  let me = null;        // my username
+  let code = null;      // session code
+  let lobby = null;     // latest event-squads-update payload
+  let dragName = null;  // host drag in progress
+
+  const $ = (id) => document.getElementById(id);
+  const isHost = () => !!(lobby && me && lobby.host === me);
+
+  function send(type, payload) {
+    ipcRenderer.send('event-action', { type, payload: payload || {} });
+  }
+
+  let toastTimer = null;
+  function toast(msg, ok) {
+    const t = $('toast');
+    t.textContent = msg;
+    t.className = ok ? 'ok' : '';
+    t.style.display = 'block';
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { t.style.display = 'none'; }, 3200);
+  }
+
+  function squadOf(name) {
+    if (!lobby) return null;
+    for (const [n, names] of Object.entries(lobby.squads || {})) {
+      if ((names || []).includes(name)) return Number(n);
+    }
+    return null;
+  }
+
+  function el(tag, cls, text) {
+    const e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text !== undefined) e.textContent = text;
+    return e;
+  }
+
+  function chip(name) {
+    const online = (lobby.online || []).includes(name);
+    const c = el('span', 'chip' + (online ? '' : ' off') + (name === me ? ' me' : ''));
+    c.appendChild(document.createTextNode(name + (name === lobby.host ? ' (host)' : '')));
+    if (isHost()) {
+      c.draggable = true;
+      c.addEventListener('dragstart', (e) => {
+        dragName = name;
+        c.classList.add('dragging');
+        e.dataTransfer.effectAllowed = 'move';
+        e.dataTransfer.setData('text/plain', name);
+      });
+      c.addEventListener('dragend', () => { dragName = null; c.classList.remove('dragging'); });
+    }
+    return c;
+  }
+
+  // Drop target for host drags. squad = number, or null for "No squad".
+  function makeDropTarget(card, squad) {
+    if (!isHost()) return;
+    card.addEventListener('dragover', (e) => { if (dragName) { e.preventDefault(); card.classList.add('over'); } });
+    card.addEventListener('dragleave', () => card.classList.remove('over'));
+    card.addEventListener('drop', (e) => {
+      e.preventDefault();
+      card.classList.remove('over');
+      const name = dragName || e.dataTransfer.getData('text/plain');
+      dragName = null;
+      if (!name || squadOf(name) === squad) return;
+      send('event-squad-move', { username: name, squad });
+    });
+  }
+
+  function render() {
+    if (!lobby) return;
+    $('waiting').style.display = 'none';
+    $('grid').style.display = 'grid';
+    $('codeEl').textContent = code || '------';
+
+    const host = isHost();
+    const mine = squadOf(me);
+    const locked = !!lobby.locked;
+    const size = lobby.squadSize;
+    const anyPlaced = Object.values(lobby.squads || {}).some((n) => n && n.length);
+
+    $('roleBadge').textContent = host ? 'HOST' : 'PLAYER';
+    $('roleBadge').className = 'badge' + (host ? ' host' : '');
+
+    // You bar
+    const you = $('youText');
+    you.textContent = '';
+    if (mine) {
+      you.appendChild(document.createTextNode('You\'re in '));
+      you.appendChild(el('strong', null, 'Squad ' + mine));
+    } else {
+      you.appendChild(document.createTextNode(locked && !host
+        ? 'Teams are locked. Ask the host to place you.'
+        : 'Pick your squad below.'));
+    }
+    $('leaveSquadBtn').style.display = mine && (!locked || host) ? '' : 'none';
+
+    // Host bar
+    $('hostBar').style.display = host ? 'flex' : 'none';
+    if (host) {
+      const seg = $('sizeSeg');
+      seg.textContent = '';
+      for (let s = 1; s <= 4; s++) {
+        const b = el('button', s === size ? 'on' : '', String(s));
+        b.disabled = anyPlaced && s !== size;
+        b.title = anyPlaced ? 'Clear the squads to change the size' : (s === 1 ? 'Solos' : s === 2 ? 'Duos' : s === 3 ? 'Trios' : 'Quads');
+        b.addEventListener('click', () => { if (s !== size) send('event-squad-size', { size: s }); });
+        seg.appendChild(b);
+      }
+      $('sizeNote').textContent = anyPlaced ? '(locked in once players are placed)' : '';
+      $('lockBox').checked = locked;
+    }
+
+    const grid = $('grid');
+    grid.textContent = '';
+
+    // No squad yet (first, so the host never scrolls to find them): online
+    // players not in any squad.
+    const loose = (lobby.online || []).filter((nm) => squadOf(nm) === null);
+    const ns = el('div', 'card nosquad');
+    const nsHead = el('div', 'card-head');
+    nsHead.appendChild(el('span', null, 'No squad yet'));
+    nsHead.appendChild(el('span', 'count', String(loose.length)));
+    ns.appendChild(nsHead);
+    if (loose.length) loose.forEach((nm) => ns.appendChild(chip(nm)));
+    else ns.appendChild(el('span', 'empty-note', 'Everyone here has a squad.'));
+    makeDropTarget(ns, null);
+    grid.appendChild(ns);
+
+    // Squad cards
+    for (let n = 1; n <= lobby.squadCount; n++) {
+      const names = (lobby.squads && lobby.squads[n]) || [];
+      const full = names.length >= size;
+      const card = el('div', 'card' + (n === mine ? ' mine' : '') + (full ? ' full' : ''));
+      const head = el('div', 'card-head');
+      const dot = el('span', 'dot');
+      dot.style.background = colorFor(n);
+      head.appendChild(dot);
+      head.appendChild(el('span', null, 'Squad ' + n));
+      head.appendChild(el('span', 'count', names.length + '/' + size));
+      card.appendChild(head);
+      names.forEach((nm) => card.appendChild(chip(nm)));
+      for (let i = names.length; i < size; i++) card.appendChild(el('span', 'slot'));
+
+      const canPick = n !== mine && !full && (!locked || host);
+      if (canPick) {
+        card.classList.add('pickable');
+        card.title = 'Join Squad ' + n;
+        card.addEventListener('click', () => send('event-squad-pick', { squad: n }));
+      }
+      makeDropTarget(card, n);
+      grid.appendChild(card);
+    }
+
+    $('footHint').textContent = host
+      ? 'Drag names to move players. Players can still be moved while teams are locked. Closing this window doesn\'t end the event — everyone stays in.'
+      : 'Tap a squad to join it. Closing this window doesn\'t take you out of the event.';
+  }
+
+  // ---- wiring ----
+  $('leaveSquadBtn').addEventListener('click', () => send('event-squad-pick', { squad: null }));
+  $('lockBox').addEventListener('change', (e) => send('event-lobby-lock', { locked: e.target.checked }));
+  $('codeEl').addEventListener('click', () => {
+    if (!code) return;
+    ipcRenderer.invoke('clipboard-write', code).then(() => toast('Session code copied', true));
+  });
+  $('inviteBtn').addEventListener('click', async () => {
+    if (!code) return;
+    const link = await ipcRenderer.invoke('get-join-link', code);
+    if (!link) return;
+    await ipcRenderer.invoke('clipboard-write', link);
+    toast('Invite link copied — paste it in Discord', true);
+  });
+
+  ipcRenderer.on('event-init', (e, data) => {
+    me = data.username || null;
+    code = data.code || null;
+    if (data.lobby) lobby = data.lobby;
+    render();
+    send('event-lobby-state');   // ask for the freshest state
+  });
+  ipcRenderer.on('event-lobby-update', (e, payload) => { lobby = payload; render(); });
+  ipcRenderer.on('event-lobby-error', (e, msg) => toast(String(msg || 'Something went wrong')));
+</script>
+</body>
+</html>
