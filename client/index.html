@@ -174,6 +174,7 @@
       .btn-leave:hover { background: #481b2b; border-color: #a3405f; }
 
       .btn-secondary { background: #14291d; border: 1px solid #2a4636; color: #8fbfa3; }
+      .btn-secondary.locked { opacity: .6; border-style: dashed; }
       .btn-icon {
         display: flex; align-items: center; justify-content: center;
         background: #12251a; border: 1px solid #24402e; color: #39d3a0;
@@ -1081,6 +1082,29 @@
         </div>
       </div>
 
+      <!-- EVENT MODE UPGRADE — the Start Event Session button on a plan
+           without event mode. Says it's leaving the app before opening the
+           pricing page in the browser. -->
+      <div id="eventUpgradeModal" class="modal">
+        <div class="modal-content" style="max-width:420px;">
+          <div class="modal-header">
+            <h2>🏟 Event sessions need Pro</h2>
+            <button class="modal-close" onclick="closeEventUpgrade()">×</button>
+          </div>
+          <p style="font-size:13px;line-height:1.5;color:#c8d6cd;margin-bottom:8px;">
+            Hosting an event session (big community lobbies of up to 105 players, sorted into squads) needs a Pro or Founder plan.
+            Anyone can join one that someone else hosts.
+          </p>
+          <p style="font-size:12px;line-height:1.5;color:#8aa595;margin-bottom:14px;">
+            This opens the Peakabu plans page on peakabu.app in your web browser.
+          </p>
+          <div class="row">
+            <button class="btn-start" onclick="openEventPricing()">View plans on peakabu.app</button>
+            <button class="btn-secondary" onclick="closeEventUpgrade()">Not now</button>
+          </div>
+        </div>
+      </div>
+
       <!-- PRIVACY RE-CONSENT — shown when the logged-in account's accepted
            privacy version doesn't match the current one. Not dismissible:
            the only ways out are Accept (recorded server-side) or Log out.
@@ -1290,8 +1314,7 @@
             </div>
             <div class="divider" id="rejoinDivider" style="display:none;">— or start fresh —</div>
             <button class="btn-save" onclick="createSession()">Create New Session</button>
-            <button class="btn-secondary" id="createEventSessionBtn" onclick="createEventSession()" style="display:none;margin-top:6px;"
-                    title="Big community lobbies: players sort into squads in an event lobby window">🏟 Start Event Session · Pro</button>
+            <button class="btn-secondary" id="createEventSessionBtn" onclick="eventSessionClicked()" style="display:none;margin-top:6px;">🏟 Start Event Session · Pro</button>
             <div class="divider">— or join a friend —</div>
             <label>Session Code</label>
             <div style="position:relative;">
@@ -5034,6 +5057,20 @@
         .catch(function() { alert('Could not reach server'); });
       };
 
+      // Start Event Session button: hosts on a plan with event mode start
+      // one; everyone else gets the upgrade notice (applyEventMode below).
+      window.eventSessionClicked = function() {
+        if (window.eventModeInfo && window.eventModeInfo.canHost) { createEventSession(); return; }
+        document.getElementById('eventUpgradeModal').classList.add('show');
+      };
+      window.closeEventUpgrade = function() {
+        document.getElementById('eventUpgradeModal').classList.remove('show');
+      };
+      window.openEventPricing = function() {
+        closeEventUpgrade();
+        shell.openExternal('https://peakabu.app/pricing');   // plans are bought on the live site
+      };
+
       // Inline error under the join-code input, used instead of alert().
       // Electron's alert() is a blocking native dialog, and dismissing one
       // sometimes leaves the previously-focused input unable to receive
@@ -6988,7 +7025,7 @@
          var res = await fetch(PEAKABU_SERVER + '/auth/me', { headers: { 'Authorization':'Bearer '+window.authToken } });
          // recordingConsentSeen: the auto-login path never read it, so the
          // "Before you start recording" notice came back after every restart.
-         if (res.ok) { var d = await res.json(); updateTierBadge(d.tier, d.tierExpiresAt); renderDiscordStatus(!!d.discordLinked, d.discordUsername); window.recordingConsentSeen = !!d.recordingConsentSeen; checkPrivacyConsent(d); showAuthLoggedIn(d.username); }
+         if (res.ok) { var d = await res.json(); updateTierBadge(d.tier, d.tierExpiresAt); applyEventMode(d.eventMode); renderDiscordStatus(!!d.discordLinked, d.discordUsername); window.recordingConsentSeen = !!d.recordingConsentSeen; checkPrivacyConsent(d); showAuthLoggedIn(d.username); }
          else if (res.status === 401) { clearAuthState(); showAuthLoggedOut(); }
          else { if (window.authUsername) showAuthLoggedIn(window.authUsername); else showAuthLoggedOut(); }
        } catch(e) {
@@ -7149,6 +7186,7 @@
           updateTierBadge(data.tier, data.tierExpiresAt);
           window.recordingConsentSeen = !!data.recordingConsentSeen;
           showAuthLoggedIn(data.username);
+          refreshAccountStatus();   // event mode button state comes from /auth/me
         } catch(e) { showAuthError('Could not reach server'); }
       };
 
@@ -7167,6 +7205,7 @@
           updateTierBadge(data.tier || 't1', data.tierExpiresAt);
           window.recordingConsentSeen = !!data.recordingConsentSeen;
           showAuthLoggedIn(data.username);
+          refreshAccountStatus();   // event mode button state comes from /auth/me
           // The login response carries the privacy versions too — prompt now
           // instead of waiting for the next app launch's /auth/me.
           checkPrivacyConsent(data);
@@ -7331,14 +7370,8 @@
         });
       };
 
-      // Tiers that can host event sessions. UI only — mirrors hasEventMode in
-      // server/config.js, and the server refuses anyone else anyway.
-      var EVENT_TIERS = ['t4', 't5', 't6'];
-
       function updateTierBadge(tier, tierExpiresAt) {
         window.currentTier = tier || 't1';
-        var evCreate = document.getElementById('createEventSessionBtn');
-        if (evCreate) evCreate.style.display = EVENT_TIERS.indexOf(window.currentTier) !== -1 ? '' : 'none';
         var badge = document.getElementById('tierBadge');
         if (badge) {
          badge.className = 'tier-badge ' + window.currentTier;
@@ -7418,8 +7451,26 @@
           if (!res.ok) return;
           var d = await res.json();
           updateTierBadge(d.tier, d.tierExpiresAt);
+          applyEventMode(d.eventMode);
           renderDiscordStatus(!!d.discordLinked, d.discordUsername);
         } catch (e) {}
+      }
+
+      // Start Event Session button, from /auth/me's eventMode. No eventMode
+      // = this server has no event mode (live, for now): no button at all.
+      // Otherwise everyone sees it; plans without event mode get it locked,
+      // and clicking it shows the upgrade notice.
+      function applyEventMode(info) {
+        window.eventModeInfo = info || null;
+        var btn = document.getElementById('createEventSessionBtn');
+        if (!btn) return;
+        if (!info) { btn.style.display = 'none'; return; }
+        btn.style.display = '';
+        btn.classList.toggle('locked', !info.canHost);
+        btn.textContent = (info.canHost ? '🏟' : '🔒') + ' Start Event Session · Pro';
+        btn.title = info.canHost
+          ? 'Big community lobbies: players sort into squads in an event window'
+          : 'Event sessions need a Pro or Founder plan. Click to see plans.';
       }
 
       // The callback lands on a plain webpage in the user's default browser,

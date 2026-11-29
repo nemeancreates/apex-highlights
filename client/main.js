@@ -608,10 +608,13 @@ function openEventWindow() {
     return;
   }
   eventWindowAllowClose = false;
+  // Hosts get the full window; players a smaller one that's mostly "pick
+  // your squad". Both can be resized.
+  const host = !!eventInfo.isHost;
   eventWindow = new BrowserWindow({
     icon: APP_ICON,
-    width: 1100, height: 760,
-    minWidth: 640, minHeight: 480,
+    width: host ? 1100 : 780, height: host ? 760 : 620,
+    minWidth: 560, minHeight: 440,
     title: 'Peakabu — Event lobby',
     backgroundColor: '#0a1611',
     webPreferences: { nodeIntegration: true, contextIsolation: false }

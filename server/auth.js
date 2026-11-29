@@ -551,7 +551,11 @@ function initAuthRoutes(app) {
       discordUsername: user.discordUsername || null,
       privacyVersionAccepted: user.privacyVersionAccepted || null,
       privacyPolicyVersion: PRIVACY_POLICY_VERSION,
-      recordingConsentSeen: !!user.recordingConsentSeen
+      recordingConsentSeen: !!user.recordingConsentSeen,
+      // Event mode: present = this server has it. canHost comes from the
+      // plan's hasEventMode flag; the client shows the button from this
+      // (locked, with an upgrade notice, when canHost is false).
+      eventMode: { canHost: !!(TIERS[getEffectiveTier(user)] || {}).hasEventMode }
     });
   });
 
