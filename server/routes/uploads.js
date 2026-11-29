@@ -19,6 +19,7 @@ const {
   tiersWithCapability
 } = require('../config');
 const { sessions, saveSessionsToDisk, forgetUpload, users, saveUsersToDisk, clipWeightForDuration } = require('../stores');
+const { eventInfoForUpload } = require('../sockets/event-highlights');
 const { isSpacesEnabled, uploadToSpaces, deleteFromSpaces } = require('../spaces');
 const { enqueueThumbnail } = require('../media');
 const { requireAuth, requireTier } = require('../auth');
@@ -213,6 +214,7 @@ function initUploadRoutes(app, io) {
 
       let parsedDurationMs = null;
       let parsedCoordinatedTs = null;
+      let parsedMeta = null;
 
       if (req.files.metadata) {
         const metaFile = req.files.metadata[0];
@@ -224,6 +226,7 @@ function initUploadRoutes(app, io) {
         }
         try {
           const metaJson = JSON.parse(fs.readFileSync(metaFile.path, 'utf8'));
+          parsedMeta = metaJson;
           const d = metaJson.durationMs;
           if (typeof d === 'number' && isFinite(d) && d > 0) parsedDurationMs = d;
           // Server-issued trigger time this clip belongs to. Stored so the
@@ -337,7 +340,9 @@ function initUploadRoutes(app, io) {
         fileSize: videoFile.size,
         durationMs: parsedDurationMs,
         coordinatedTimestamp: parsedCoordinatedTs,
-        clipWeight: clipWeight
+        clipWeight: clipWeight,
+        // Event sessions: squad, trigger, real start/end (event mode step 2)
+        eventInfo: eventInfoForUpload(session, uploaderName, parsedCoordinatedTs, parsedMeta)
       };
 
       session.uploads.push(uploadRecord);
@@ -467,8 +472,10 @@ function initUploadRoutes(app, io) {
 
       let parsedDurationMs = null;
       let parsedCoordinatedTs = null;
+      let parsedMeta = null;
       try {
         const metaJson = JSON.parse(fs.readFileSync(metaFile.path, 'utf8'));
+        parsedMeta = metaJson;
         const d = metaJson.durationMs;
         if (typeof d === 'number' && isFinite(d) && d > 0) parsedDurationMs = d;
         const ct = metaJson.coordinated_timestamp;
@@ -515,7 +522,9 @@ function initUploadRoutes(app, io) {
         fileSize: null,
         durationMs: parsedDurationMs,
         coordinatedTimestamp: parsedCoordinatedTs,
-        clipWeight: clipWeight
+        clipWeight: clipWeight,
+        // Event sessions: squad, trigger, real start/end (event mode step 2)
+        eventInfo: eventInfoForUpload(session, uploaderName, parsedCoordinatedTs, parsedMeta)
       };
 
       session.uploads.push(uploadRecord);

@@ -247,6 +247,9 @@ addColumnIfMissing('uploads', 'clipWeight', "INTEGER NOT NULL DEFAULT 1");
 // "pushing new content into a closed session" — see the sync-restricted
 // branch in routes/uploads.js. Null for clips with no coordinated trigger.
 addColumnIfMissing('uploads', 'coordinatedTimestamp', 'INTEGER');
+// eventInfo — event sessions only: { squad, triggerSource, startUTC, endUTC }
+// as JSON. See sockets/event-highlights.js (eventInfoForUpload).
+addColumnIfMissing('uploads', 'eventInfo', 'TEXT');
 // comments — host-dragged position (null = auto-zone)
 addColumnIfMissing('comments', 'positionX', 'REAL');
 addColumnIfMissing('comments', 'positionY', 'REAL');

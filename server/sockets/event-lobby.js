@@ -108,6 +108,17 @@ function lobbyPayload(session) {
   };
 }
 
+// Used by sockets/event-highlights.js: a player's squad number (or null),
+// and who is in a squad.
+function squadOfUser(session, username) {
+  if (!isEvent(session)) return null;
+  return squadOf(getState(session), username);
+}
+function squadMembers(session, n) {
+  if (!isEvent(session)) return [];
+  return (getState(session).squads[n] || []).slice();
+}
+
 function broadcastLobby(io, code, session) {
   if (!isEvent(session)) return;
   io.to(code).emit('event-squads-update', lobbyPayload(session));
@@ -244,4 +255,4 @@ function registerEventLobbyHandlers(io, socket) {
   });
 }
 
-module.exports = { registerEventLobbyHandlers, lobbyPayload, broadcastLobby, removeFromSquads, isEvent };
+module.exports = { registerEventLobbyHandlers, lobbyPayload, broadcastLobby, removeFromSquads, isEvent, squadOfUser, squadMembers };

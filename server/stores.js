@@ -156,16 +156,17 @@ const stmt = {
   upsertUpload: db.prepare(`
     INSERT INTO uploads (id, sessionCode, username, videoFile, metadataFile, thumbnailFile,
       videoUrl, thumbnailUrl, metadataUrl, videoKey, thumbnailKey, metadataKey, uploadedAt, fileSize,
-      durationMs, coordinatedTimestamp, clipWeight)
+      durationMs, coordinatedTimestamp, clipWeight, eventInfo)
     VALUES (@id, @sessionCode, @username, @videoFile, @metadataFile, @thumbnailFile,
       @videoUrl, @thumbnailUrl, @metadataUrl, @videoKey, @thumbnailKey, @metadataKey, @uploadedAt, @fileSize,
-      @durationMs, @coordinatedTimestamp, @clipWeight)
+      @durationMs, @coordinatedTimestamp, @clipWeight, @eventInfo)
     ON CONFLICT(id) DO UPDATE SET
       videoUrl = excluded.videoUrl, thumbnailUrl = excluded.thumbnailUrl, metadataUrl = excluded.metadataUrl,
       videoKey = excluded.videoKey, thumbnailKey = excluded.thumbnailKey, metadataKey = excluded.metadataKey,
       thumbnailFile = excluded.thumbnailFile,
       durationMs = excluded.durationMs, coordinatedTimestamp = excluded.coordinatedTimestamp,
-      clipWeight = excluded.clipWeight
+      clipWeight = excluded.clipWeight,
+      eventInfo = excluded.eventInfo
   `),
   uploadsForSession: db.prepare(`SELECT * FROM uploads WHERE sessionCode = ?`),
   sessionsByUser: db.prepare(`
@@ -258,6 +259,9 @@ function loadSessionsFromDisk() {
       continue;
     }
     const uploads = stmt.uploadsForSession.all(row.code);
+    for (const u of uploads) {   // eventInfo is stored as JSON (event sessions)
+      if (typeof u.eventInfo === 'string') { try { u.eventInfo = JSON.parse(u.eventInfo); } catch (e) { u.eventInfo = null; } }
+    }
     const migratedSession = {
       id: row.id,
       code: row.code,
@@ -347,7 +351,8 @@ function saveSessionsToDisk() {
           fileSize: u.fileSize ?? null,
           durationMs: u.durationMs ?? null,
           coordinatedTimestamp: u.coordinatedTimestamp ?? null,
-          clipWeight: u.clipWeight || 1
+          clipWeight: u.clipWeight || 1,
+          eventInfo: u.eventInfo ? JSON.stringify(u.eventInfo) : null
         });
       }
     }

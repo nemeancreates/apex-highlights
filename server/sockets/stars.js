@@ -137,6 +137,13 @@ function registerStarHandlers(io, socket) {
     const session = sessions.get(code);
     if (!session) return;
 
+    // Event sessions save per squad (sockets/event-highlights.js); the star
+    // window here is session-wide, so it isn't offered there yet.
+    if (session.mode === 'event') {
+      socket.emit('error-message', { message: 'The star key isn\'t available in event sessions yet.' });
+      return;
+    }
+
     const perm = canStar(session, socket.username);
     if (!perm.ok) { socket.emit('error-message', { message: perm.error }); return; }
 

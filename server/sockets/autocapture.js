@@ -166,6 +166,9 @@ function registerAutoCaptureHandlers(io, socket) {
     const session = sessions.get(sessionCode);
     if (!session) return;
 
+    // Event sessions run auto-capture per squad: sockets/event-highlights.js.
+    if (session.mode === 'event') return require('./event-highlights').onAutoPeak(io, socket, session, payload);
+
     if (!hostMeetsAutoCaptureTier(session)) return; // silent — client shows its own upgrade prompt
 
     // Nobody recording means nothing to extract from. Without this, windows
@@ -237,7 +240,10 @@ function registerAutoCaptureHandlers(io, socket) {
     const sessionCode = socket.sessionCode;
     if (!sessionCode) return;
     const session = sessions.get(sessionCode);
-    if (!session || !session.autoCaptureActive) return;
+    if (!session) return;
+    // Event sessions: the presser's own squad window (sockets/event-highlights.js).
+    if (session.mode === 'event') return require('./event-highlights').onAutoCommit(io, socket, session);
+    if (!session.autoCaptureActive) return;
 
     log('info', 'auto_capture_commit', {
       session: sessionCode,
@@ -262,4 +268,16 @@ function registerAutoCaptureHandlers(io, socket) {
   });
 }
 
-module.exports = { registerAutoCaptureHandlers };
+module.exports = {
+  registerAutoCaptureHandlers,
+  // Shared with sockets/event-highlights.js (per-squad auto-capture)
+  hostMeetsAutoCaptureTier,
+  squadCapMs,
+  DEFAULT_MIN_ACTIVE_MS,
+  DEFAULT_SETTLE_MS,
+  MIN_SETTLE_MS,
+  MAX_SETTLE_MS,
+  REARM_COOLDOWN_MS,
+  MIC_EXTEND_MAX_MS,
+  MIN_COMMIT_MS
+};

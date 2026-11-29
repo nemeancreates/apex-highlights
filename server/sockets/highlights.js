@@ -123,6 +123,9 @@ function fireCoordinatedHighlight(io, sessionCode, session, username, coordinate
 // everything else about the request (the saved clip, the queue) still uses
 // pressTs. Defaults to pressTs.
 function requestHighlight(io, sessionCode, session, username, pressTs, opts) {
+  // Event sessions save per squad: sockets/event-highlights.js. Normal
+  // sessions never go there and run exactly the code below.
+  if (session.mode === 'event') return require('./event-highlights').requestSquadHighlight(io, sessionCode, session, username, pressTs, opts);
   const source = (opts && opts.source) || 'manual';
   const reply = (opts && opts.replyTo) || io.to(sessionCode);
   const triggeredAt = (opts && typeof opts.triggeredAt === 'number') ? opts.triggeredAt : pressTs;
