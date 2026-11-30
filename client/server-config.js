@@ -34,6 +34,11 @@ function bakedIn() {
   try { return require('./package.json').peakabuServer || null; } catch (e) { return null; }
 }
 
+// Staging builds only: the build number baked in by electron-builder.staging.js.
+function bakedBuild() {
+  try { return require('./package.json').stagingBuild || null; } catch (e) { return null; }
+}
+
 const runningFromSource = /[\\/]electron(\.exe)?$/i.test(process.execPath || '');
 const SERVER = (runningFromSource && clean(process.env.PEAKABU_SERVER)) || clean(bakedIn()) || LIVE;
 const IS_LIVE = SERVER === LIVE;
@@ -47,5 +52,6 @@ module.exports = Object.freeze({
   PROTOCOL: IS_LIVE ? 'peakabu' : 'peakabu-staging',
   APP_DATA_NAME: IS_LIVE ? null : 'Peakabu Staging',
   BUFFER_NAME: IS_LIVE ? 'apex-highlights-buffer' : 'peakabu-staging-buffer',
-  FFMPEG_LOG_NAME: IS_LIVE ? 'peakabu-ffmpeg.log' : 'peakabu-staging-ffmpeg.log'
+  FFMPEG_LOG_NAME: IS_LIVE ? 'peakabu-ffmpeg.log' : 'peakabu-staging-ffmpeg.log',
+  BUILD: IS_LIVE ? null : bakedBuild()   // staging build number, e.g. 20261129-1402
 });

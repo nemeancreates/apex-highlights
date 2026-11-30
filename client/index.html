@@ -1677,6 +1677,16 @@
         try { return require('./server-config').SERVER; }
         catch (e) { return ipcRenderer.sendSync('server-config').SERVER; }
       })();
+      // Staging copies say so on the version tag, with their build number,
+      // so testers can tell which build they're running.
+      (function () {
+        try {
+          const cfg = require('./server-config');
+          if (cfg.IS_LIVE) return;
+          const tag = document.querySelector('.version-tag');
+          if (tag) tag.textContent += ' · staging' + (cfg.BUILD ? ' b' + cfg.BUILD : ' (from source)');
+        } catch (e) {}
+      })();
 
       window.openKickstarter = function() {
         shell.openExternal('https://www.kickstarter.com/projects/nemeancreates/peak-abu-multi-pov-highlight-capture-tool?ref=ds77gp&token=718f494a');
