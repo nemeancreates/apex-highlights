@@ -90,7 +90,10 @@ function pageCounter(req, res, next) {
 
 // ---------- download buttons and first-launch pings ----------
 const STORE_URL = process.env.MS_STORE_URL || 'https://apps.microsoft.com/detail/9MZFVNFQQHTP';
-const ANDROID_URL = process.env.ANDROID_APK_URL || 'https://pub-2480e9beab9c4e958815881370670616.r2.dev/releases/peakabu-mobile.apk';
+// Android goes to the Google Play listing. ANDROID_STORE_URL can override it;
+// the old ANDROID_APK_URL is ignored on purpose so a leftover .env line can't
+// keep sending people to the sideload APK.
+const ANDROID_URL = process.env.ANDROID_STORE_URL || 'https://play.google.com/store/apps/details?id=app.peakabu.mobile';
 
 const pings = new Map();                 // address -> { n, at }; limits scripts, never written down
 setInterval(() => { const cut = Date.now() - 3600000; for (const [k, v] of pings) if (v.at < cut) pings.delete(k); }, 600000).unref();

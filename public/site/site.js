@@ -74,7 +74,7 @@
       var lim = t.limits || {};
       var until = t.endsAt ? ' Testing runs until ' + new Date(t.endsAt).toLocaleDateString(undefined, { month: 'long', day: 'numeric', year: 'numeric' }) + '.' : '';
       var bonus = t.bonusMonths ? ' Make an account while we test and get ' + t.bonusMonths + ' free months of ' + t.bonusTier + ' when testing ends.' : '';
-      var detail = ' Every feature on PC and Mobile is unlocked: up to ' + lim.playersPerSession + ' players, ' + lim.sessionsPerMonth + ' sessions a month, ' + lim.hoursPerSession + ' hours per session. Paid monthly plans start after testing.' + until + bonus + ' Heads up: PC is on the Microsoft Store, so it installs with no warning. The Android app is not code-signed yet, so your phone may ask \"Are you sure?\" or to allow installs from your browser. Thank you for your patience.';
+      var detail = ' Every feature on PC and Mobile is unlocked: up to ' + lim.playersPerSession + ' players, ' + lim.sessionsPerMonth + ' sessions a month, ' + lim.hoursPerSession + ' hours per session. Paid monthly plans start after testing.' + until + bonus + ' PC is on the Microsoft Store and Android is on Google Play, so both install with no warnings. Thank you for your patience.';
 
       var header = document.querySelector('.site-header');
       if (header) {
